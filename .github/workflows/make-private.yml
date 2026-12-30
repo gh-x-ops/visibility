@@ -3,10 +3,10 @@ name: Make repos private
 on:
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: Only count what would change
-        type: boolean
-        default: true
+      account:
+        description: Only this account. Empty means every account the app is installed on.
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -16,35 +16,72 @@ concurrency:
   group: repo-visibility
   cancel-in-progress: false
 
+env:
+  APP_ID: 6468060 # gh-repo-meta
+
 jobs:
+  installations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      installations: ${{ steps.pick.outputs.installations }}
+      count: ${{ steps.pick.outputs.count }}
+    steps:
+      - id: list
+        uses: din-vin/app-store/actions/installations@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
+        with:
+          app-id: ${{ env.APP_ID }}
+      - id: pick
+        env:
+          ALL: ${{ steps.list.outputs.installations }}
+          ACCOUNT: ${{ inputs.account }}
+        run: |
+          picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
+          jq -r '"Accounts: \(map(.account.login) | join(", "))"' <<<"$picked" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "installations=$picked" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
+          [ "$picked" != '[]' ] || echo '::warning::No matching installation'
+
   run:
+    needs: installations
+    if: needs.installations.outputs.count != '0'
+    name: ${{ matrix.account.login }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.installations.outputs.installations) }}
+    env:
+      ACCOUNT: ${{ matrix.account.login }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Make repos private
         uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
-        env:
-          DRY_RUN: ${{ inputs.dry_run }}
         with:
-          app-id: 6468060 # gh-repo-meta
+          app-id: ${{ env.APP_ID }}
+          installation-id: ${{ matrix.installation_id }}
           run: |
             const fs = require('fs')
-            const INDEX = 'index/repos.json'
-            const row = (r) => ({ full_name: r.full_name, html_url: r.html_url, description: r.description, fork: r.fork, archived: r.archived })
-            const save = (rows) => {
-              rows.sort((a, b) => a.full_name.localeCompare(b.full_name))
+            const account = process.env.ACCOUNT
+            const INDEX = `index/${account}.json`
+            // { [repo name]: GitHub's full repo object }, public repos only.
+            const load = () => (fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : {})
+            const save = (index) => {
+              const sorted = Object.fromEntries(Object.entries(index).sort(([a], [b]) => a.localeCompare(b)))
               fs.mkdirSync('index', { recursive: true })
-              fs.writeFileSync(INDEX, JSON.stringify(rows, null, 2) + '\n')
+              fs.writeFileSync(INDEX, JSON.stringify(sorted, null, 2) + '\n')
             }
+            // GitHub can include a clone token. It is a credential, so it is never saved.
+            const meta = ({ temp_clone_token, ...repo }) => repo
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
 
             // One line per repo in the log and the run summary. Never pass a repo that was private and stays private.
             // Badge images come from shields.io, so their URLs hold only the label, never a repo name.
-            const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31], 'dry run': ['0969da', 34] }
+            const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31] }
             const badge = (t) => `![${t}](https://img.shields.io/badge/${t.replaceAll(' ', '_')}-${COLORS[t]?.[0] ?? '6e7781'})`
             const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
             const lines = []
@@ -55,7 +92,7 @@ jobs:
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
               const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
-              return core.summary.addRaw([`## ${title}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+              return core.summary.addRaw([`## ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
             let repos
@@ -68,26 +105,29 @@ jobs:
             const isPublic = (r) => r.visibility === 'public'
 
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
-            const dryRun = process.env.DRY_RUN !== 'false'
-            const key = (r) => r.full_name.toLowerCase()
             const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
+            const isSelf = (r) => r.full_name.toLowerCase() === self
             const id = (r) => ({ owner: r.owner.login, repo: r.name })
 
             // Act on the index as it is now, manual edits included.
-            const rows = JSON.parse(fs.readFileSync(INDEX, 'utf8'))
-            const listed = new Set(rows.map(key))
-            const hidden = new Set()
-            for (const r of repos.filter(isPublic)) {
+            const index = load()
+            const total = Object.keys(index).length
+            let already = 0
+            for (const r of repos) {
+              const listed = Object.hasOwn(index, r.name)
+              if (!isPublic(r)) {
+                if (listed) { already++; delete index[r.name] }
+                continue
+              }
               // GitHub does not allow a public fork to be made private.
-              const skip = !listed.has(key(r)) ? 'not in index' : key(r) === self ? 'this repo' : r.fork ? 'fork' : r.archived ? 'archived' : null
+              const skip = !listed ? 'not in index' : isSelf(r) ? 'this repo' : r.fork ? 'fork' : r.archived ? 'archived' : null
               if (skip) { show(r, ['public'], skip); continue }
-              if (dryRun) { show(r, ['public', 'private'], 'dry run'); continue }
               const names = r.topics ?? []
               try {
                 // Tag first, so a hidden repo can always be found again.
                 await octokit.rest.repos.replaceAllTopics({ ...id(r), names: [...new Set([...names, TOPIC])] })
                 await octokit.rest.repos.update({ ...id(r), private: true })
-                hidden.add(key(r))
+                delete index[r.name]
                 show(r, ['public', 'private'])
               } catch (err) {
                 await octokit.rest.repos.replaceAllTopics({ ...id(r), names }).catch(() => {})
@@ -96,28 +136,31 @@ jobs:
               }
             }
 
-            // These may be private, so they are counted, not named.
-            const reachable = new Set(repos.map(key))
-            const missing = rows.filter((r) => !reachable.has(key(r))).length
-            const notPublic = new Set(repos.filter((r) => !isPublic(r)).map(key))
-            const already = rows.filter((r) => notPublic.has(key(r))).length
+            // These may be private, so they are counted, not named. Unreachable repos stay in the index.
+            const reachable = new Set(repos.map((r) => r.name))
+            const missing = Object.keys(index).filter((n) => !reachable.has(n)).length
             const extra = []
             if (already) extra.push(`${already} listed repos were already private.`)
             if (missing) {
               extra.push(`${missing} listed repos can't be reached by the token.`)
               core.warning(`The token cannot reach ${missing} listed repos. Check the repositories on this workflow's app-store rule.`)
             }
-            // Unreachable repos stay in the index, since their visibility is unknown.
-            if (!dryRun) save(rows.filter((r) => !notPublic.has(key(r)) && !hidden.has(key(r))))
-            await report(dryRun ? 'Make private: dry run, nothing changed' : 'Make private', extra)
+            if (total) save(index)
+            await report('Make private', extra)
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.
         if: ${{ !cancelled() }}
         run: |
+          [ -d index ] || exit 0
           git add index
           git diff --cached --quiet && exit 0
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -q -m 'Update repo index'
-          git pull -q --rebase && git push -q
+          git commit -q -m "Update the index of $ACCOUNT"
+          # Other accounts' jobs push at the same time, each to its own file.
+          for _ in 1 2 3 4 5 6 7 8; do
+            git pull -q --rebase && git push -q && exit 0
+            sleep $((RANDOM % 5 + 1))
+          done
+          echo '::error::Could not push the index'; exit 1

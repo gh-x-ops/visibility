@@ -1,16 +1,18 @@
 # Repo visibility
 
-Indexes the public repos in this org and switches them between public and private.
+Indexes the public repos of every account the GitHub App `gh-repo-meta` is installed on, and switches them between public and private.
 
 | Workflow | What it does |
 | --- | --- |
-| List public repos | Writes every public repo to `index/repos.json`, replacing any edits. |
-| Make repos private | Hides the repos listed in `index/repos.json`, then removes them from it. |
-| Make repos public | Restores every repo hidden by this tool, then adds it back to the index. |
+| List public repos | Writes every public repo to `index/<account>.json`, replacing any edits. |
+| Make repos private | Hides the repos listed in those files, then removes them from the files. |
+| Make repos public | Restores every repo hidden by this tool, then adds it back to its file. |
 
-To keep a repo public, delete its entry from `index/repos.json` on `main` between the two runs.
+Each file maps a repo's name to the full repo object GitHub returned. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
 
-Both visibility workflows are dry runs unless you untick `dry_run`. Each run lists its repos one per line with coloured badges, in the summary and the log, for example `public → private` or `public fork`. A repo that was private and stays private is only counted, never named.
+Each workflow runs one job per account. Fill in `account` to run on only one.
+
+Each job lists its repos one per line with coloured badges, in the summary and the log, for example `public → private` or `public fork`. A repo that was private and stays private is only counted, never named.
 
 A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed. Archived repos, this repo, and forks when hiding are skipped. GitHub does not allow a public fork to be made private.
 
@@ -20,7 +22,7 @@ Names of repos that were public stay in this repo's git history, so keep this re
 
 ## Token
 
-No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHub App token with the [`din-vin/app-store`](https://github.com/din-vin/app-store) action. That service needs one rule per workflow, with repository ID `1518187992` and all installed repositories:
+No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHub App token with the [`din-vin/app-store`](https://github.com/din-vin/app-store) action. That service needs one rule per workflow, with repository ID `1518187992`, all installed repositories and every installation:
 
 | Workflow ref | Permissions |
 | --- | --- |
@@ -28,7 +30,7 @@ No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHu
 | `gh-app-tests/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 | `gh-app-tests/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
-The workflows use the GitHub App `gh-repo-meta` (ID 6468060), installed on all repos in this org.
+The workflows use the GitHub App `gh-repo-meta` (ID 6468060), and get one job per installation.
 
 ## Tests
 
