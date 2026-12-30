@@ -9,7 +9,8 @@ const core = { warning: (m) => logs.push('WARN ' + m), info: (m) => logs.push(m)
   summary: { addRaw(m) { summary.push(m); return this }, write: async () => {} } }
 const get = (a) => state.find((r) => r.full_name === `${a.owner}/${a.repo}`)
 const octokit = { paginate: async () => structuredClone(state), rest: { apps: {}, repos: {
-  update: async (a) => { calls.push('update'); if (get(a).name === failOn) throw Object.assign(new Error(get(a).full_name), { status: 422 }); get(a).visibility = a.private ? 'private' : 'public' },
+  update: async (a) => { calls.push('update'); if (get(a).name === failOn || get(a).full_name === failOn) { if (failOn.includes('/')) get(a).visibility = 'private'; throw Object.assign(new Error(get(a).full_name), { status: 422 }) }; get(a).visibility = a.private ? 'private' : 'public' },
+  get: async (a) => ({ data: { visibility: get(a).visibility } }),
   replaceAllTopics: async (a) => { calls.push('topics'); get(a).topics = a.names } } } }
 const fn = new (Object.getPrototypeOf(async () => {}).constructor)('octokit', 'core', 'context', 'require', fs.readFileSync(script, 'utf8'))
 fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs.writeFileSync('out.json', JSON.stringify({ state, logs, calls, summary: summary.join('\n'), index: fs.existsSync('index/77.json') ? JSON.parse(fs.readFileSync('index/77.json')) : null })))
@@ -63,4 +64,6 @@ r = run('list-public-repos', None); assert r['perms'] == dict(can_read_metadata=
 r = run('list-public-repos', None, perms=P); assert r['perms']['can_change_visibility'] is False and r['names'] == ALL and r['code'] == 0
 for wf in ('make-private', 'make-public'):
     r = run(wf, ALL, perms=P); assert not r['calls'] and r['names'] == ALL and 'Skipped: the app needs' in r['summary']
+# hidden by another app's job while this one failed: the tag must stay
+r = run('make-private', ALL, 'o/one'); assert r['vis']['one'] == 'private' and r['topics']['one'] == ['kept', 'visibility-managed']
 print('ok')

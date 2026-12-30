@@ -1,6 +1,6 @@
 # Repo visibility
 
-Indexes the public repos of every account the GitHub App `gh-repo-meta` is installed on, and switches them between public and private.
+Indexes the public repos of every GitHub App installation that app-store lets each workflow use, and switches them between public and private.
 
 | Workflow | What it does |
 | --- | --- |
@@ -32,7 +32,7 @@ No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHu
 | `gh-app-tests/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 | `gh-app-tests/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
-The workflows use the GitHub App `gh-repo-meta` (ID 6468060), and get one job per installation.
+No app ID is set here. app-store returns every installation its rules allow the workflow to use, for any app, and each gets one job. Today that is the app `gh-repo-meta`. Adding a rule for another app adds its installations too.
 
 ## Tests
 

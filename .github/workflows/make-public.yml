@@ -16,9 +16,6 @@ concurrency:
   group: repo-visibility
   cancel-in-progress: false
 
-env:
-  APP_ID: 6468060 # gh-repo-meta
-
 jobs:
   installations:
     runs-on: ubuntu-latest
@@ -31,7 +28,7 @@ jobs:
       - id: list
         uses: din-vin/app-store/actions/installations@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
         with:
-          app-id: ${{ env.APP_ID }}
+          # No app-id: app-store returns every installation its rules allow this workflow to use.
           # The default host redirects here, which this action does not follow. The audience is unchanged.
           token-endpoint: https://github-app-store.vercel.app/api/token
           audience: https://github-app-manager.vercel.app
@@ -41,7 +38,7 @@ jobs:
           ACCOUNT: ${{ inputs.account }}
         run: |
           picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
-          names='map("\(.account.login) (\(.installation_id))") | join(", ")'
+          names='map("\(.account.login) (app \(.app_id), installation \(.installation_id))") | join(", ")'
           echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
@@ -50,7 +47,7 @@ jobs:
   run:
     needs: installations
     if: needs.installations.outputs.count != '0'
-    name: ${{ matrix.account.login }}
+    name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -68,7 +65,7 @@ jobs:
       - name: Make repos public
         uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
         with:
-          app-id: ${{ env.APP_ID }}
+          app-id: ${{ matrix.app_id }}
           installation-id: ${{ matrix.installation_id }}
           run: |
             const fs = require('fs')
