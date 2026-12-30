@@ -48,6 +48,7 @@ jobs:
             } catch (err) {
               return core.setFailed(`Listing repos failed (${status(err)})`)
             }
+            core.info(`The token can reach ${repos.length} repos`)
 
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
             const dryRun = process.env.DRY_RUN !== 'false'

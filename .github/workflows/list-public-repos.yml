@@ -41,6 +41,7 @@ jobs:
             } catch (err) {
               return core.setFailed(`Listing repos failed (${status(err)})`)
             }
+            core.info(`The token can reach ${repos.length} repos`)
 
             save(repos.filter((r) => r.visibility === 'public').map(row))
 
