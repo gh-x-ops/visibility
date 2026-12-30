@@ -12,7 +12,7 @@ This repo only holds the workflows. Small caller repos run them, one per GitHub 
 
 ## Add a caller repo
 
-1. Create a private repo in the same account named `visibility-<app ID>`.
+1. Create a private repo named `visibility-<app ID>`.
 2. Add one workflow file for each workflow you want. This one runs `list-public-repos.yml`; the other two differ only in the name and the `uses:` line:
 
 ```yaml
@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   run:
-    uses: din-vin/visibility/.github/workflows/list-public-repos.yml@main
+    uses: gh-x-ops/visibility/.github/workflows/list-public-repos.yml@main
     with:
       account: ${{ inputs.account }}
 ```
@@ -41,11 +41,11 @@ jobs:
 
 | Workflow ref | Permissions |
 | --- | --- |
-| `din-vin/visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
-| `din-vin/visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
-| `din-vin/visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `gh-x-ops/visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
+| `gh-x-ops/visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `gh-x-ops/visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
-For each rule, choose all installed repositories, every installation, and callers from the account that owns the workflow.
+For each rule, choose all installed repositories and every installation. Set callers to the caller repo, for example `din-vin/visibility-<app ID>`.
 
 The workflow ref names the file in this repo, whichever repo calls it. GitHub puts the calling repo's ID in the token, so that ID decides which app a caller can use.
 

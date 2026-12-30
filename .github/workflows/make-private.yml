@@ -122,7 +122,7 @@ jobs:
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
             const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
             // The calling repo and the repo with these shared workflows.
-            const isSelf = (r) => [self, 'din-vin/visibility'].includes(r.full_name.toLowerCase())
+            const isSelf = (r) => [self, 'gh-x-ops/visibility'].includes(r.full_name.toLowerCase())
             // These workflows run its actions. If it were private, "Make repos public" could not run either.
             const isAppStore = (r) => r.full_name.toLowerCase() === 'din-vin/app-store'
             const id = (r) => ({ owner: r.owner.login, repo: r.name })
