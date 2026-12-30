@@ -41,7 +41,7 @@ jobs:
           ACCOUNT: ${{ inputs.account }}
         run: |
           picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
-          names='map(.account.login) | join(", ")'
+          names='map("\(.account.login) (\(.installation_id))") | join(", ")'
           echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
@@ -59,6 +59,7 @@ jobs:
         include: ${{ fromJSON(needs.installations.outputs.installations) }}
     env:
       ACCOUNT: ${{ matrix.account.login }}
+      INSTALLATION_ID: ${{ matrix.installation_id }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
@@ -70,7 +71,8 @@ jobs:
           run: |
             const fs = require('fs')
             const account = process.env.ACCOUNT
-            const INDEX = `index/${account}.json`
+            // Named by installation ID, which stays the same when an account is renamed.
+            const INDEX = `index/${process.env.INSTALLATION_ID}.json`
             // { [repo name]: { id, node_id, name, full_name, private } }, public repos only.
             const load = () => (fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : {})
             const save = (index) => {

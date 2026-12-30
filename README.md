@@ -4,11 +4,11 @@ Indexes the public repos of every account the GitHub App `gh-repo-meta` is insta
 
 | Workflow | What it does |
 | --- | --- |
-| List public repos | Writes every public repo to `index/<account>.json`, replacing any edits. |
+| List public repos | Writes every public repo to `index/<installation ID>.json`, replacing any edits. |
 | Make repos private | Hides the repos listed in those files, then removes them from the files. |
 | Make repos public | Restores every repo hidden by this tool, then adds it back to its file. |
 
-Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
+The installation ID stays the same when an account is renamed. Each run page shows which ID belongs to which account. Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. A repo renamed after listing is still found by its `id`. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
 
 Each workflow runs one job per account. Fill in `account` to run on only one.
 
