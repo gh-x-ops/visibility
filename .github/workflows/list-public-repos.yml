@@ -31,16 +31,25 @@ jobs:
           CONNECTOR: ${{ vars.VERCEL_CONNECTOR_ID }}
           REQUEST: '{"subject":{"type":"app"},"authorizationDetails":[{"type":"github_app_installation","org":"${{ github.repository_owner }}","permissions":["metadata:read"]}]}'
         run: |
-          # The pulled file holds a short-lived token for the Vercel project, which Connect accepts.
-          file="$RUNNER_TEMP/vercel.env"
-          trap 'rm -f "$file" "$file.json"' EXIT
-          npx --yes vercel@69.11.1 env pull "$file" --environment production --yes > /dev/null
-          oidc=$(sed -nE 's/^VERCEL_OIDC_TOKEN="?([^"]*)"?$/\1/p' "$file")
-          [ -n "$oidc" ] || { echo '::error::Vercel returned no project token'; exit 1; }
-          echo "::add-mask::$oidc"
-          code=$(curl -sS --max-time 30 -o "$file.json" -w '%{http_code}' -H "Authorization: Bearer $oidc" -H 'Content-Type: application/json' \
-            -d "$REQUEST" "https://api.vercel.com/v1/connect/token/$CONNECTOR?teamId=$VERCEL_ORG_ID")
-          token=$(jq -r '.token // empty' "$file.json" 2> /dev/null || true)
+          out="$RUNNER_TEMP/connect.json"
+          trap 'rm -f "$out"' EXIT
+          ask() { # asks Connect with the given Vercel token; logs only the status and Vercel's error
+            code=$(curl -sS --max-time 30 -o "$out" -w '%{http_code}' -H "Authorization: Bearer $1" -H 'Content-Type: application/json' \
+              -d "$REQUEST" "https://api.vercel.com/v1/connect/token/$CONNECTOR?teamId=$VERCEL_ORG_ID")
+            token=$(jq -r '.token // empty' "$out" 2> /dev/null || true)
+            [ -n "$token" ] || echo "Connect: HTTP $code $(jq -r '.error | "\(.code): \(.message)"' "$out" 2> /dev/null || true)"
+          }
+          echo 'Trying the policy token'
+          ask "$VERCEL_TOKEN"
+          if [ -z "$token" ]; then
+            echo 'Trying a project token'
+            if oidc=$(npx --yes vercel@69.11.1 project token "$VERCEL_PROJECT_ID" --yes 2> /dev/null) && [ -n "$oidc" ]; then
+              echo "::add-mask::$oidc"
+              ask "$oidc"
+            else
+              echo 'Vercel issued no project token'
+            fi
+          fi
           [ -n "$token" ] || { echo "::error::Vercel Connect returned no token (HTTP $code)"; exit 1; }
           echo "::add-mask::$token"
           echo "token=$token" >> "$GITHUB_OUTPUT"
