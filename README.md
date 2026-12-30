@@ -12,8 +12,32 @@ This repo only holds the workflows. Small caller repos run them, one per GitHub 
 
 ## Add a caller repo
 
-1. Create a private repo in this org named `visibility-<app ID>` and copy the contents of [`caller/`](caller) into it.
-2. In app-store, add three rules to that app, with the caller repo's numeric ID:
+1. Create a private repo in this org named `visibility-<app ID>`.
+2. Add one workflow file for each workflow you want. This one runs `list-public-repos.yml`; the other two differ only in the name and the `uses:` line:
+
+```yaml
+name: List public repos
+
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: Only this account. Empty means every account app-store allows.
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  run:
+    uses: gh-x-ops/visibility/.github/workflows/list-public-repos.yml@main
+    with:
+      account: ${{ inputs.account }}
+```
+
+3. In app-store, add three rules to that app, with the caller repo's numeric ID:
 
 | Workflow ref | Permissions |
 | --- | --- |
