@@ -1,5 +1,4 @@
 name: List public repos
-run-name: List public repos
 
 on:
   workflow_dispatch:
@@ -16,17 +15,34 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Tokens that can change visibility are only requested from main.
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: List public repos
-        run: node scripts/visibility.mjs list
-        env:
-          TOKEN_ENDPOINT: ${{ vars.TOKEN_ENDPOINT }}
-          CONNECT_ORGS: ${{ vars.CONNECT_ORGS }}
-          EXCLUDE_REPOS: ${{ vars.EXCLUDE_REPOS }}
+        uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          run: |
+            const fs = require('fs')
+            const INDEX = 'index/repos.json'
+            const row = (r) => ({ full_name: r.full_name, html_url: r.html_url, description: r.description, fork: r.fork, archived: r.archived })
+            const save = (rows) => {
+              rows.sort((a, b) => a.full_name.localeCompare(b.full_name))
+              fs.mkdirSync('index', { recursive: true })
+              fs.writeFileSync(INDEX, JSON.stringify(rows, null, 2) + '\n')
+              core.info(`The index lists ${rows.length} public repos`)
+            }
+            // GitHub's error text can name a private repo, so only the status is logged.
+            const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+            let repos
+            try {
+              repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
+            } catch (err) {
+              return core.setFailed(`Listing repos failed (${status(err)})`)
+            }
+
+            save(repos.filter((r) => r.visibility === 'public').map(row))
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.

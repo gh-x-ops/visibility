@@ -1,5 +1,4 @@
 name: Make repos public
-run-name: Make repos public
 
 on:
   workflow_dispatch:
@@ -21,18 +20,59 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Tokens that can change visibility are only requested from main.
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Make repos public
-        run: node scripts/visibility.mjs public
+        uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
         env:
-          TOKEN_ENDPOINT: ${{ vars.TOKEN_ENDPOINT }}
-          CONNECT_ORGS: ${{ vars.CONNECT_ORGS }}
           DRY_RUN: ${{ inputs.dry_run }}
-          EXCLUDE_REPOS: ${{ vars.EXCLUDE_REPOS }}
+        with:
+          app-id: ${{ vars.APP_ID }}
+          run: |
+            const fs = require('fs')
+            const INDEX = 'index/repos.json'
+            const row = (r) => ({ full_name: r.full_name, html_url: r.html_url, description: r.description, fork: r.fork, archived: r.archived })
+            const save = (rows) => {
+              rows.sort((a, b) => a.full_name.localeCompare(b.full_name))
+              fs.mkdirSync('index', { recursive: true })
+              fs.writeFileSync(INDEX, JSON.stringify(rows, null, 2) + '\n')
+              core.info(`The index lists ${rows.length} public repos`)
+            }
+            // GitHub's error text can name a private repo, so only the status is logged.
+            const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+            let repos
+            try {
+              repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
+            } catch (err) {
+              return core.setFailed(`Listing repos failed (${status(err)})`)
+            }
+
+            const TOPIC = 'visibility-managed' // marks repos hidden by this tool
+            const dryRun = process.env.DRY_RUN !== 'false'
+            const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
+            const id = (r) => ({ owner: r.owner.login, repo: r.name })
+
+            const work = repos.filter((r) => r.visibility === 'private' && (r.topics ?? []).includes(TOPIC) &&
+              !r.archived && r.full_name.toLowerCase() !== self)
+            core.info(`${dryRun ? 'Dry run: would make' : 'Making'} ${work.length} repos public`)
+            if (dryRun) return
+
+            const restored = []
+            for (const r of work) {
+              try {
+                await octokit.rest.repos.update({ ...id(r), private: false })
+                restored.push(row(r))
+                await octokit.rest.repos.replaceAllTopics({ ...id(r), names: r.topics.filter((t) => t !== TOPIC) })
+              } catch (err) {
+                core.setFailed(`A repo could not be fully restored (${status(err)})`)
+              }
+            }
+            core.info(`Made ${restored.length} of ${work.length} repos public`)
+            const rows = JSON.parse(fs.readFileSync(INDEX, 'utf8'))
+            const names = new Set(restored.map((r) => r.full_name))
+            save([...rows.filter((r) => !names.has(r.full_name)), ...restored])
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.
