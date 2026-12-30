@@ -32,7 +32,9 @@ No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHu
 | `gh-app-tests/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 | `gh-app-tests/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
-No app ID is set here. app-store returns every installation its rules allow the workflow to use, for any app, and each gets one job. Today that is the app `gh-repo-meta`. Adding a rule for another app adds its installations too.
+The branch decides the app. Rules for `gh-repo-meta` end in `@refs/heads/main`. Rules for `gh-repo-meta-test` have the same three workflows and permissions, ending in `@refs/heads/dev`. Each branch keeps its own index files, and a run from any other branch gets no token.
+
+No app ID is set here. app-store returns every installation its rules allow the workflow to use, for any app, and each gets one job. Adding a rule for another app adds its installations too.
 
 ## Tests
 
