@@ -1,4 +1,4 @@
-"""Runs each workflow's inline script against a fake GitHub client: python3 test/run.py"""
+"""Runs each workflow's inline script against a fake Octokit: python3 test/run.py"""
 import json, os, pathlib, subprocess, tempfile, yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = r'''
@@ -10,7 +10,7 @@ const get = (a) => state.find((r) => r.full_name === `${a.owner}/${a.repo}`)
 const octokit = { paginate: async () => structuredClone(state), rest: { apps: {}, repos: {
   update: async (a) => { calls.push('update'); if (get(a).name === failOn) throw Object.assign(new Error(get(a).full_name), { status: 422 }); get(a).visibility = a.private ? 'private' : 'public' },
   replaceAllTopics: async (a) => { calls.push('topics'); get(a).topics = a.names } } } }
-const fn = new (Object.getPrototypeOf(async () => {}).constructor)('github', 'core', 'context', 'require', fs.readFileSync(script, 'utf8'))
+const fn = new (Object.getPrototypeOf(async () => {}).constructor)('octokit', 'core', 'context', 'require', fs.readFileSync(script, 'utf8'))
 fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs.writeFileSync('out.json', JSON.stringify({ state, logs, calls, index: JSON.parse(fs.readFileSync('index/repos.json')) })))
 '''
 def repo(name, **kw):
@@ -20,7 +20,7 @@ def run(wf, dry=None, index=(), fail=''):
     state = [repo('one'), repo('two'), repo('fork', fork=True), repo('old', archived=True), repo('tool'), repo('secret', visibility='private'), repo('hid', visibility='private', topics=['kept', 'visibility-managed'])]
     d = pathlib.Path(tempfile.mkdtemp()); (d / 'index').mkdir()
     (d / 'index/repos.json').write_text(json.dumps([{'full_name': n} for n in index]))
-    (d / 's.js').write_text(next(s for s in steps if 'github-script' in s.get('uses', ''))['with']['script']); (d / 'h.js').write_text(HARNESS); (d / 'state.json').write_text(json.dumps(state))
+    (d / 's.js').write_text(steps[1]['with']['run']); (d / 'h.js').write_text(HARNESS); (d / 'state.json').write_text(json.dumps(state))
     env = {'PATH': os.environ['PATH'], **({} if dry is None else {'DRY_RUN': dry})}
     p = subprocess.run(['node', 'h.js', 's.js', 'state.json', fail], cwd=d, env=env, capture_output=True, text=True)
     assert (d / 'out.json').exists(), p.stderr

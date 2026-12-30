@@ -24,39 +24,13 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
-      - name: Sign in to Vercel
-        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
-        with:
-          team: ${{ vars.VERCEL_ORG_ID }}
-
-      - name: Get a GitHub token from Vercel Connect
-        id: connect
-        env:
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          CONNECTOR: ${{ vars.VERCEL_CONNECTOR_ID }}
-          REQUEST: '{"subject":{"type":"app"},"authorizationDetails":[{"type":"github_app_installation","org":"${{ github.repository_owner }}","permissions":["metadata:read","administration:write"]}]}'
-        run: |
-          # The pulled file holds a short-lived token for the Vercel project, which Connect accepts.
-          file="$RUNNER_TEMP/vercel.env"
-          trap 'rm -f "$file" "$file.json"' EXIT
-          npx --yes vercel@69.11.1 env pull "$file" --environment production --yes > /dev/null
-          oidc=$(sed -nE 's/^VERCEL_OIDC_TOKEN="?([^"]*)"?$/\1/p' "$file")
-          [ -n "$oidc" ] || { echo '::error::Vercel returned no project token'; exit 1; }
-          echo "::add-mask::$oidc"
-          code=$(curl -sS --max-time 30 -o "$file.json" -w '%{http_code}' -H "Authorization: Bearer $oidc" -H 'Content-Type: application/json' \
-            -d "$REQUEST" "https://api.vercel.com/v1/connect/token/$CONNECTOR?teamId=$VERCEL_ORG_ID")
-          token=$(jq -r '.token // empty' "$file.json" 2> /dev/null || true)
-          [ -n "$token" ] || { echo "::error::Vercel Connect returned no token (HTTP $code)"; exit 1; }
-          echo "::add-mask::$token"
-          echo "token=$token" >> "$GITHUB_OUTPUT"
-
       - name: Make repos public
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         with:
-          github-token: ${{ steps.connect.outputs.token }}
-          script: |
+          app-id: ${{ vars.APP_ID }}
+          run: |
             const fs = require('fs')
             const INDEX = 'index/repos.json'
             const row = (r) => ({ full_name: r.full_name, html_url: r.html_url, description: r.description, fork: r.fork, archived: r.archived })
@@ -70,7 +44,7 @@ jobs:
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
             let repos
             try {
-              repos = await github.paginate(github.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
+              repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
             } catch (err) {
               return core.setFailed(`Listing repos failed (${status(err)})`)
             }
@@ -88,9 +62,9 @@ jobs:
             const restored = []
             for (const r of work) {
               try {
-                await github.rest.repos.update({ ...id(r), private: false })
+                await octokit.rest.repos.update({ ...id(r), private: false })
                 restored.push(row(r))
-                await github.rest.repos.replaceAllTopics({ ...id(r), names: r.topics.filter((t) => t !== TOPIC) })
+                await octokit.rest.repos.replaceAllTopics({ ...id(r), names: r.topics.filter((t) => t !== TOPIC) })
               } catch (err) {
                 core.setFailed(`A repo could not be fully restored (${status(err)})`)
               }
