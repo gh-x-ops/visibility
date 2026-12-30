@@ -38,15 +38,26 @@ jobs:
               rows.sort((a, b) => a.full_name.localeCompare(b.full_name))
               fs.mkdirSync('index', { recursive: true })
               fs.writeFileSync(INDEX, JSON.stringify(rows, null, 2) + '\n')
-              core.info(`The index lists ${rows.length} public repos`)
             }
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
-            // Shown on the run page. Names only repos that are public when it is written.
-            const report = (title, counts, heading, names) => core.summary.addRaw([
-              `## ${title}`, '', '| | Repos |', '| --- | ---: |', ...counts.map(([k, v]) => `| ${k} | ${v} |`), '',
-              ...(names.length ? [`**${heading}**`, '', ...names.sort().map((n) => `- [${n}](https://github.com/${n})`), ''] : []),
-            ].join('\n')).write()
+
+            // One line per repo in the log and the run summary. Never pass a repo that was private and stays private.
+            // Badge images come from shields.io, so their URLs hold only the label, never a repo name.
+            const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31], 'dry run': ['0969da', 34] }
+            const badge = (t) => `![${t}](https://img.shields.io/badge/${t.replaceAll(' ', '_')}-${COLORS[t]?.[0] ?? '6e7781'})`
+            const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
+            const lines = []
+            const show = (r, states, ...notes) => lines.push({ name: r.full_name, states, notes })
+            const report = (title, extra = []) => {
+              lines.sort((a, b) => a.name.localeCompare(b.name))
+              const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
+              for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
+              for (const e of extra) core.info(e)
+              const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
+              return core.summary.addRaw([`## ${title}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+            }
+
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -54,58 +65,51 @@ jobs:
               return core.setFailed(`Listing repos failed (${status(err)})`)
             }
             core.info(`The token can reach ${repos.length} repos`)
+            const isPublic = (r) => r.visibility === 'public'
 
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
             const dryRun = process.env.DRY_RUN !== 'false'
+            const key = (r) => r.full_name.toLowerCase()
             const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
             const id = (r) => ({ owner: r.owner.login, repo: r.name })
 
             // Act on the index as it is now, manual edits included.
             const rows = JSON.parse(fs.readFileSync(INDEX, 'utf8'))
-            const listed = new Set(rows.map((r) => r.full_name.toLowerCase()))
-            // GitHub does not allow a public fork to be made private.
-            const work = repos.filter((r) => listed.has(r.full_name.toLowerCase()) && r.visibility === 'public' &&
-              !r.fork && !r.archived && r.full_name.toLowerCase() !== self)
-            core.info(`The index lists ${listed.size} repos, ${listed.size - work.length} of them skipped`)
-            core.info(`${dryRun ? 'Dry run: would make' : 'Making'} ${work.length} repos private`)
-            const found = repos.filter((r) => listed.has(r.full_name.toLowerCase()) && r.visibility === 'public')
-            const reachable = new Set(repos.map((r) => r.full_name.toLowerCase()))
-            const missing = [...listed].filter((n) => !reachable.has(n)).length
-            const count = (test) => found.filter(test).length
-            const isSelf = (r) => r.full_name.toLowerCase() === self
-            const skipped = [
-              ['Skipped: fork', count((r) => r.fork)],
-              ['Skipped: archived', count((r) => !r.fork && r.archived)],
-              ['Skipped: this repo', count((r) => !r.fork && !r.archived && isSelf(r))],
-              ['Skipped: not public now', listed.size - found.length - missing],
-              ['Skipped: the token cannot reach it', missing],
-            ]
-            if (missing) core.warning(`The token cannot reach ${missing} listed repos. Check the repositories on this workflow's app-store rule.`)
-            if (dryRun) {
-              return report('Make private: dry run, nothing changed', [['Listed in the index', listed.size], ['Would become private', work.length], ...skipped],
-                'Would become private', work.map((r) => r.full_name))
-            }
-
+            const listed = new Set(rows.map(key))
             const hidden = new Set()
-            for (const r of work) {
+            for (const r of repos.filter(isPublic)) {
+              // GitHub does not allow a public fork to be made private.
+              const skip = !listed.has(key(r)) ? 'not in index' : key(r) === self ? 'this repo' : r.fork ? 'fork' : r.archived ? 'archived' : null
+              if (skip) { show(r, ['public'], skip); continue }
+              if (dryRun) { show(r, ['public', 'private'], 'dry run'); continue }
               const names = r.topics ?? []
               try {
                 // Tag first, so a hidden repo can always be found again.
                 await octokit.rest.repos.replaceAllTopics({ ...id(r), names: [...new Set([...names, TOPIC])] })
                 await octokit.rest.repos.update({ ...id(r), private: true })
-                hidden.add(r.full_name.toLowerCase())
+                hidden.add(key(r))
+                show(r, ['public', 'private'])
               } catch (err) {
                 await octokit.rest.repos.replaceAllTopics({ ...id(r), names }).catch(() => {})
+                show(r, ['public'], 'failed')
                 core.setFailed(`A repo could not be made private (${status(err)})`)
               }
             }
-            core.info(`Made ${hidden.size} of ${work.length} repos private`)
-            const notPublic = new Set(repos.filter((r) => r.visibility !== 'public').map((r) => r.full_name.toLowerCase()))
+
+            // These may be private, so they are counted, not named.
+            const reachable = new Set(repos.map(key))
+            const missing = rows.filter((r) => !reachable.has(key(r))).length
+            const notPublic = new Set(repos.filter((r) => !isPublic(r)).map(key))
+            const already = rows.filter((r) => notPublic.has(key(r))).length
+            const extra = []
+            if (already) extra.push(`${already} listed repos were already private.`)
+            if (missing) {
+              extra.push(`${missing} listed repos can't be reached by the token.`)
+              core.warning(`The token cannot reach ${missing} listed repos. Check the repositories on this workflow's app-store rule.`)
+            }
             // Unreachable repos stay in the index, since their visibility is unknown.
-            const left = rows.filter((r) => !notPublic.has(r.full_name.toLowerCase()) && !hidden.has(r.full_name.toLowerCase()))
-            save(left)
-            await report('Repos made private', [['Listed in the index', listed.size], ['Made private', hidden.size], ['Failed', work.length - hidden.size], ...skipped],
-              'Still public, kept in the index', left.filter((r) => reachable.has(r.full_name.toLowerCase())).map((r) => r.full_name))
+            if (!dryRun) save(rows.filter((r) => !notPublic.has(key(r)) && !hidden.has(key(r))))
+            await report(dryRun ? 'Make private: dry run, nothing changed' : 'Make private', extra)
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.

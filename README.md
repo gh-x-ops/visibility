@@ -10,7 +10,7 @@ Indexes the public repos in this org and switches them between public and privat
 
 To keep a repo public, delete its entry from `index/repos.json` on `main` between the two runs.
 
-Both visibility workflows are dry runs unless you untick `dry_run`. Each run page shows a summary with counts and the names of repos that are public at that point. Private repos are only counted, never named.
+Both visibility workflows are dry runs unless you untick `dry_run`. Each run lists its repos one per line with coloured badges, in the summary and the log, for example `public → private` or `public fork`. A repo that was private and stays private is only counted, never named.
 
 A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed. Archived repos, this repo, and forks when hiding are skipped. GitHub does not allow a public fork to be made private.
 

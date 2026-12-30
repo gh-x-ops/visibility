@@ -1,5 +1,5 @@
 """Runs each workflow's inline script against a fake Octokit: python3 test/run.py"""
-import json, os, pathlib, subprocess, tempfile, yaml
+import json, os, re, pathlib, subprocess, tempfile, yaml
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = r'''
 const [,, script, statePath, failOn] = process.argv
@@ -26,8 +26,9 @@ def run(wf, dry=None, index=(), fail=''):
     p = subprocess.run(['node', 'h.js', 's.js', 'state.json', fail], cwd=d, env=env, capture_output=True, text=True)
     assert (d / 'out.json').exists(), p.stderr
     r = json.loads((d / 'out.json').read_text())
-    assert 'o/' not in ' '.join(r['logs']), r['logs']  # no repo name may reach the log
-    assert not [x for x in r['state'] if x['visibility'] == 'private' and f"[{x['full_name']}]" in r['summary']], r['summary']
+    out = r['summary'] + ' '.join(r['logs'])  # a repo that was private and stays private is never named
+    assert not [x for x in r['state'] if x['visibility'] == 'private' and x['name'] in ('secret', 'hid') and x['full_name'] in out], out
+    assert not [u for u in re.findall(r'shields.io/[^)]*', out) if 'o/' in u[10:].replace('shields.io/', '')], out
     r['vis'] = {x['name']: x['visibility'] for x in r['state']}; r['topics'] = {x['name']: x['topics'] for x in r['state']}
     r['names'] = [x['full_name'] for x in r['index']]; r['code'] = p.returncode
     return r
@@ -35,15 +36,21 @@ ALL = ['o/fork', 'o/old', 'o/one', 'o/tool', 'o/two']
 r = run('list-public-repos'); assert r['names'] == ALL and not r['calls'] and r['code'] == 0
 for dry in (None, '', 'true'):
     for wf in ('make-private', 'make-public'):
-        r = run(wf, dry, ALL); assert not r['calls'] and r['names'] == ALL and 'Dry run' in r['logs'][-1]
+        r = run(wf, dry, ALL); assert not r['calls'] and r['names'] == ALL and 'dry run' in r['summary']
 r = run('make-private', 'false', ALL); assert r['vis'] == dict(one='private', two='private', fork='public', old='public', tool='public', secret='private', hid='private'), r
 assert r['names'] == ['o/fork', 'o/old', 'o/tool'] and r['topics']['one'] == ['kept', 'visibility-managed']
-r = run('make-private', 'false', ['o/two', 'o/secret', 'x/unknown']); assert r['vis']['one'] == 'public' and r['vis']['two'] == 'private' and r['names'] == ['x/unknown'] and '| Skipped: the token cannot reach it | 1 |' in r['summary'] and '| Skipped: not public now | 1 |' in r['summary'] and 'x/unknown' not in r['summary']
+r = run('make-private', 'false', ['o/two', 'o/secret', 'x/unknown']); assert r['vis']['one'] == 'public' and r['vis']['two'] == 'private' and r['names'] == ['x/unknown'] and "1 listed repos can't be reached" in r['summary'] and '1 listed repos were already private' in r['summary'] and 'x/unknown' not in r['summary']
 r = run('make-private', 'false', ALL, 'one'); assert r['code'] == 1 and r['topics']['one'] == ['kept'] and 'o/one' in r['names'] and 'o/two' not in r['names']
 r = run('make-public', 'false', ['o/one']); assert r['vis']['hid'] == 'public' and r['vis']['secret'] == 'private' and r['topics']['hid'] == ['kept'] and r['names'] == ['o/hid', 'o/one']
 r = run('make-public', 'false', [], 'hid'); assert r['code'] == 1 and r['names'] == [] and r['vis']['hid'] == 'private'
-r = run('list-public-repos'); assert '| Public, saved to the index | 5 |' in r['summary'] and '[o/one]' in r['summary']
-r = run('make-private', 'true', ALL); assert 'dry run' in r['summary'] and '| Would become private | 2 |' in r['summary'] and '| Skipped: fork | 1 |' in r['summary']
-r = run('make-private', 'false', ALL); assert '| Made private | 2 |' in r['summary'] and '[o/fork]' in r['summary']
-r = run('make-public', 'false', []); assert '| Made public | 1 |' in r['summary'] and '[o/hid]' in r['summary']
+def line(r, name):
+    return next((re.sub(r'!\[([^]]*)\]\([^)]*\)', r'\1', l.split('|')[2]).strip() for l in r['summary'].splitlines() if f'[o/{name}]' in l), None)
+r = run('list-public-repos'); assert [line(r, n) for n in ('one', 'fork', 'old')] == ['public', 'public fork', 'public archived']
+want = dict(one='public → private', fork='public fork', old='public archived', tool='public this repo', two='public not in index')
+r = run('make-private', 'false', ['o/one', 'o/fork', 'o/old', 'o/tool']); assert {n: line(r, n) for n in want} == want, r['summary']
+assert any(re.sub(r'\x1b\[\d+m', '', l) == 'o/one: public → private' for l in r['logs']), r['logs']
+r = run('make-private', 'true', ALL); assert line(r, 'one') == 'public → private dry run'
+r = run('make-private', 'false', ALL, 'one'); assert line(r, 'one') == 'public failed' and line(r, 'two') == 'public → private'
+r = run('make-public', 'false', []); assert line(r, 'hid') == 'private → public' and line(r, 'one') == 'public already public'
+r = run('make-public', 'true', []); assert '1 hidden repos would' in r['summary']
 print('ok')

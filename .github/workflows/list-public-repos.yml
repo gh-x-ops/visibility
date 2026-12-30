@@ -31,15 +31,26 @@ jobs:
               rows.sort((a, b) => a.full_name.localeCompare(b.full_name))
               fs.mkdirSync('index', { recursive: true })
               fs.writeFileSync(INDEX, JSON.stringify(rows, null, 2) + '\n')
-              core.info(`The index lists ${rows.length} public repos`)
             }
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
-            // Shown on the run page. Names only repos that are public when it is written.
-            const report = (title, counts, heading, names) => core.summary.addRaw([
-              `## ${title}`, '', '| | Repos |', '| --- | ---: |', ...counts.map(([k, v]) => `| ${k} | ${v} |`), '',
-              ...(names.length ? [`**${heading}**`, '', ...names.sort().map((n) => `- [${n}](https://github.com/${n})`), ''] : []),
-            ].join('\n')).write()
+
+            // One line per repo in the log and the run summary. Never pass a repo that was private and stays private.
+            // Badge images come from shields.io, so their URLs hold only the label, never a repo name.
+            const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31], 'dry run': ['0969da', 34] }
+            const badge = (t) => `![${t}](https://img.shields.io/badge/${t.replaceAll(' ', '_')}-${COLORS[t]?.[0] ?? '6e7781'})`
+            const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
+            const lines = []
+            const show = (r, states, ...notes) => lines.push({ name: r.full_name, states, notes })
+            const report = (title, extra = []) => {
+              lines.sort((a, b) => a.name.localeCompare(b.name))
+              const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
+              for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
+              for (const e of extra) core.info(e)
+              const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
+              return core.summary.addRaw([`## ${title}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+            }
+
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -47,11 +58,12 @@ jobs:
               return core.setFailed(`Listing repos failed (${status(err)})`)
             }
             core.info(`The token can reach ${repos.length} repos`)
+            const isPublic = (r) => r.visibility === 'public'
 
-            const rows = repos.filter((r) => r.visibility === 'public').map(row)
-            save(rows)
-            await report('Public repos listed', [['Repos the app can reach', repos.length], ['Public, saved to the index', rows.length], ['Not public', repos.length - rows.length]],
-              'Public repos', rows.map((r) => r.full_name))
+            const found = repos.filter(isPublic)
+            save(found.map(row))
+            for (const r of found) show(r, ['public'], ...(r.fork ? ['fork'] : []), ...(r.archived ? ['archived'] : []))
+            await report('Public repos')
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.
