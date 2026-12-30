@@ -1,17 +1,14 @@
 name: List public repos
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       account:
-        description: Only this account. Empty means every account the app is installed on.
+        description: Only this account. Empty means every account app-store allows.
         type: string
         default: ''
 
-permissions:
-  contents: write
-  id-token: write
-
+# One run at a time per calling repo.
 concurrency:
   group: repo-visibility
   cancel-in-progress: false
@@ -19,6 +16,8 @@ concurrency:
 jobs:
   installations:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
     timeout-minutes: 5
     outputs:
       installations: ${{ steps.pick.outputs.installations }}
@@ -48,6 +47,9 @@ jobs:
     if: needs.installations.outputs.count != '0'
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -59,6 +61,7 @@ jobs:
       # What the account granted the app, not what this workflow's app-store rule passes on.
       PERMISSIONS: ${{ toJSON(matrix.permissions) }}
     steps:
+      # Checks out the calling repo, which holds the index.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: List public repos

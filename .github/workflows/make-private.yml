@@ -1,17 +1,14 @@
 name: Make repos private
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       account:
-        description: Only this account. Empty means every account the app is installed on.
+        description: Only this account. Empty means every account app-store allows.
         type: string
         default: ''
 
-permissions:
-  contents: write
-  id-token: write
-
+# One run at a time per calling repo.
 concurrency:
   group: repo-visibility
   cancel-in-progress: false
@@ -19,6 +16,8 @@ concurrency:
 jobs:
   installations:
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
     timeout-minutes: 5
     outputs:
       installations: ${{ steps.pick.outputs.installations }}
@@ -48,6 +47,9 @@ jobs:
     if: needs.installations.outputs.count != '0'
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -59,6 +61,7 @@ jobs:
       # What the account granted the app, not what this workflow's app-store rule passes on.
       PERMISSIONS: ${{ toJSON(matrix.permissions) }}
     steps:
+      # Checks out the calling repo, which holds the index.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: Make repos private
@@ -118,7 +121,8 @@ jobs:
 
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
             const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
-            const isSelf = (r) => r.full_name.toLowerCase() === self
+            // The calling repo and the repo with these shared workflows.
+            const isSelf = (r) => [self, 'gh-x-ops/repo-visibility'].includes(r.full_name.toLowerCase())
             // These workflows run its actions. If it were private, "Make repos public" could not run either.
             const isAppStore = (r) => r.full_name.toLowerCase() === 'din-vin/app-store'
             const id = (r) => ({ owner: r.owner.login, repo: r.name })
@@ -139,7 +143,7 @@ jobs:
                 continue
               }
               // GitHub does not allow a public fork to be made private.
-              const skip = !listed ? 'not in index' : isSelf(r) ? 'this repo' : isAppStore(r) ? 'needed by these workflows' : r.fork ? 'fork' : r.archived ? 'archived' : null
+              const skip = !listed ? 'not in index' : isSelf(r) ? 'runs these workflows' : isAppStore(r) ? 'needed by these workflows' : r.fork ? 'fork' : r.archived ? 'archived' : null
               if (skip) { show(r, ['public'], skip); continue }
               const names = r.topics ?? []
               try {
