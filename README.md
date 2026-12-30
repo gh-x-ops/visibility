@@ -12,7 +12,7 @@ This repo only holds the workflows. Small caller repos run them, one per GitHub 
 
 ## Add a caller repo
 
-1. Create a private repo in this org named `visibility-<app ID>`.
+1. Create a private repo in the same account named `visibility-<app ID>`.
 2. Add one workflow file for each workflow you want. This one runs `list-public-repos.yml`; the other two differ only in the name and the `uses:` line:
 
 ```yaml
@@ -49,7 +49,7 @@ For each rule, choose all installed repositories, every installation, and caller
 
 The workflow ref names the file in this repo, whichever repo calls it. GitHub puts the calling repo's ID in the token, so that ID decides which app a caller can use.
 
-While this repo is private, only repos in this org can call it, and **Settings > Actions > General > Access** must allow them.
+This repo is public, so any repo can call it. The app-store rules decide which callers get a token: each rule only accepts its own caller repo ID.
 
 ## How it works
 
