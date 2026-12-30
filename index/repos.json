@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "full_name": "gh-app-tests/public-repo",
+    "html_url": "https://github.com/gh-app-tests/public-repo",
+    "description": "OIDC fixture: public-repo",
+    "fork": false,
+    "archived": false
+  }
+]
