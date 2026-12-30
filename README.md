@@ -14,7 +14,7 @@ Each workflow runs one job per account. Fill in `account` to run on only one.
 
 Each job lists its repos one per line with coloured badges, in the summary and the log, for example `public → private` or `public fork`. A repo that was private and stays private is only counted, never named.
 
-A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed. Archived repos, this repo, and forks when hiding are skipped. GitHub does not allow a public fork to be made private.
+A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed. Archived repos, this repo, and forks when hiding are skipped. So is `din-vin/app-store`, because these workflows stop working if it is private. GitHub does not allow a public fork to be made private.
 
 **Making a repo private permanently removes its stars and watchers and detaches its public forks.** Making it public again does not bring them back.
 

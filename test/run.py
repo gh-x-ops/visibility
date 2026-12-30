@@ -16,9 +16,9 @@ fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs
 '''
 def repo(name, **kw):
     return {**dict(name=name, full_name=f'o/{name}', owner={'login': 'o'}, visibility='public', fork=False, archived=False, topics=['kept'], html_url='u', description=None, temp_clone_token='SECRET'), **kw}
-def run(wf, index=(), fail=''):
+def run(wf, index=(), fail='', extra=()):
     steps = yaml.safe_load((ROOT / f'.github/workflows/{wf}.yml').read_text())['jobs']['run']['steps']
-    state = [repo('one'), repo('two'), repo('fork', fork=True), repo('old', archived=True), repo('tool'), repo('secret', visibility='private'), repo('hid', visibility='private', topics=['kept', 'visibility-managed'])]
+    state = [repo('one'), repo('two'), repo('fork', fork=True), repo('old', archived=True), repo('tool'), repo('secret', visibility='private'), repo('hid', visibility='private', topics=['kept', 'visibility-managed']), *extra]
     d = pathlib.Path(tempfile.mkdtemp()); (d / 'index').mkdir()
     if index is not None: (d / 'index/o.json').write_text(json.dumps({n: {} for n in index}))
     (d / 's.js').write_text(steps[1]['with']['run']); (d / 'h.js').write_text(HARNESS); (d / 'state.json').write_text(json.dumps(state))
@@ -52,4 +52,6 @@ assert any(re.sub(r'\x1b\[\d+m', '', l) == 'o/one: public → private' for l in 
 r = run('make-public', ['one']); assert r['vis']['hid'] == 'public' and r['vis']['secret'] == 'private' and r['topics']['hid'] == ['kept'] and r['names'] == ['hid', 'one']
 assert r['index']['hid']['visibility'] == 'public' and r['index']['hid']['topics'] == ['kept'] and line(r, 'hid') == 'private → public' and line(r, 'one') == 'public already public'
 r = run('make-public', [], 'hid'); assert r['code'] == 1 and r['names'] == [] and r['vis']['hid'] == 'private' and '1 hidden repos could not' in r['summary']
+store = repo('app-store', full_name='din-vin/app-store', owner={'login': 'din-vin'})
+r = run('make-private', ['app-store'], extra=[store]); assert not r['calls'] and r['vis']['app-store'] == 'public' and r['names'] == ['app-store'] and 'needed_by_these_workflows' in r['summary']
 print('ok')

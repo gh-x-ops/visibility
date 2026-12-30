@@ -111,6 +111,8 @@ jobs:
             const TOPIC = 'visibility-managed' // marks repos hidden by this tool
             const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
             const isSelf = (r) => r.full_name.toLowerCase() === self
+            // These workflows run its actions. If it were private, "Make repos public" could not run either.
+            const isAppStore = (r) => r.full_name.toLowerCase() === 'din-vin/app-store'
             const id = (r) => ({ owner: r.owner.login, repo: r.name })
 
             // Act on the index as it is now, manual edits included.
@@ -124,7 +126,7 @@ jobs:
                 continue
               }
               // GitHub does not allow a public fork to be made private.
-              const skip = !listed ? 'not in index' : isSelf(r) ? 'this repo' : r.fork ? 'fork' : r.archived ? 'archived' : null
+              const skip = !listed ? 'not in index' : isSelf(r) ? 'this repo' : isAppStore(r) ? 'needed by these workflows' : r.fork ? 'fork' : r.archived ? 'archived' : null
               if (skip) { show(r, ['public'], skip); continue }
               const names = r.topics ?? []
               try {
