@@ -1,0 +1,40 @@
+name: List public repos
+run-name: List public repos
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: repo-visibility
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Tokens that can change visibility are only requested from main.
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: List public repos
+        run: node scripts/visibility.mjs list
+        env:
+          TOKEN_ENDPOINT: ${{ vars.TOKEN_ENDPOINT }}
+          CONNECT_ORGS: ${{ vars.CONNECT_ORGS }}
+          EXCLUDE_REPOS: ${{ vars.EXCLUDE_REPOS }}
+
+      - name: Commit the index
+        # Also after a partial failure, so the index matches what did change.
+        if: ${{ !cancelled() }}
+        run: |
+          git add index
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m 'Update repo index'
+          git pull -q --rebase && git push -q

@@ -1,0 +1,11 @@
+{
+  "name": "repo-visibility-service",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": { "test": "node --test" },
+  "dependencies": {
+    "@vercel/connect": "3.0.8",
+    "jose": "^6.0.0"
+  }
+}
