@@ -20,15 +20,17 @@ Names of repos that were public stay in this repo's git history, so keep this re
 
 ## Token
 
-No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHub App token with the [`din-vin/app-store`](https://github.com/din-vin/app-store) action. That service needs one rule per workflow, with repository ID `1518187992` and all installed repositories:
+No secret is stored here. Each run:
 
-| Workflow ref | Permissions |
-| --- | --- |
-| `gh-app-tests/repo-visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
-| `gh-app-tests/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
-| `gh-app-tests/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+1. trades its GitHub OIDC token for a short-lived Vercel CLI token, through a Vercel OIDC policy that accepts only `main` of this repo;
+2. runs `vercel env pull`, which returns a token for the `repo-visibility` Vercel project;
+3. sends that token to Vercel Connect, which returns a GitHub App token for this org.
 
-Set the Actions variable `APP_ID` to the GitHub App's numeric ID.
+The listing workflow asks for `metadata:read`. The other two also ask for `administration:write`. The workflow chooses these permissions, not Vercel, so anyone who can change `main` can get write access. Don't add secrets to the Vercel project, because the workflows can read its production variables.
+
+Vercel needs the connector linked to the project's development environment, and an OIDC policy allowing `env pull (production)` for that project.
+
+Actions variables: `VERCEL_ORG_ID` (team ID), `VERCEL_PROJECT_ID` and `VERCEL_CONNECTOR_ID` (`scl_...`).
 
 ## Tests
 
