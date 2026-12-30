@@ -1,4 +1,4 @@
-# Repo visibility
+# Visibility
 
 Shared GitHub Actions workflows that list the public repos of GitHub App installations and switch them between public and private.
 
@@ -8,7 +8,7 @@ Shared GitHub Actions workflows that list the public repos of GitHub App install
 | `make-private.yml` | Hides the repos listed in those files, then removes them from the files. |
 | `make-public.yml` | Restores every repo hidden by this tool, then adds it back to its file. |
 
-This repo only holds the workflows. Small caller repos run them, one per GitHub App, named `visibility-<app ID>`. The index files live in the caller repo.
+This repo only holds the workflows. Small caller repos run them, one per GitHub App. The naming pattern is `<name>` for the shared workflows and `<name>-<app ID>` for each caller, so here `visibility-<app ID>`. The index files live in the caller repo.
 
 ## Add a caller repo
 
@@ -17,9 +17,9 @@ This repo only holds the workflows. Small caller repos run them, one per GitHub 
 
 | Workflow ref | Permissions |
 | --- | --- |
-| `gh-x-ops/repo-visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
-| `gh-x-ops/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
-| `gh-x-ops/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `gh-x-ops/visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
+| `gh-x-ops/visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `gh-x-ops/visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
 For each rule, choose all installed repositories, every installation, and callers from the account that owns the workflow.
 
