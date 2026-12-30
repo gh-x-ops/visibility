@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   run:
-    uses: gh-x-ops/visibility/.github/workflows/list-public-repos.yml@main
+    uses: din-vin/visibility/.github/workflows/list-public-repos.yml@main
     with:
       account: ${{ inputs.account }}
 ```
@@ -41,9 +41,9 @@ jobs:
 
 | Workflow ref | Permissions |
 | --- | --- |
-| `gh-x-ops/visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
-| `gh-x-ops/visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
-| `gh-x-ops/visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `din-vin/visibility/.github/workflows/list-public-repos.yml@refs/heads/main` | `metadata: read` |
+| `din-vin/visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
+| `din-vin/visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
 For each rule, choose all installed repositories, every installation, and callers from the account that owns the workflow.
 
