@@ -5,5 +5,12 @@
     "description": "OIDC fixture: public-repo",
     "fork": false,
     "archived": false
+  },
+  {
+    "full_name": "gh-app-tests/repo-target",
+    "html_url": "https://github.com/gh-app-tests/repo-target",
+    "description": "Shared cross-repo target for oidc-tests (allow + deny checks; no workflows)",
+    "fork": false,
+    "archived": false
   }
 ]
