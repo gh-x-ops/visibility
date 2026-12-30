@@ -4,14 +4,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HARNESS = r'''
 const [,, script, statePath, failOn] = process.argv
 const fs = require('fs')
-const state = JSON.parse(fs.readFileSync(statePath)), logs = [], calls = []
-const core = { info: (m) => logs.push(m), setFailed: (m) => { logs.push('FAILED ' + m); process.exitCode = 1 } }
+const state = JSON.parse(fs.readFileSync(statePath)), logs = [], calls = [], summary = []
+const core = { info: (m) => logs.push(m), setFailed: (m) => { logs.push('FAILED ' + m); process.exitCode = 1 },
+  summary: { addRaw(m) { summary.push(m); return this }, write: async () => {} } }
 const get = (a) => state.find((r) => r.full_name === `${a.owner}/${a.repo}`)
 const octokit = { paginate: async () => structuredClone(state), rest: { apps: {}, repos: {
   update: async (a) => { calls.push('update'); if (get(a).name === failOn) throw Object.assign(new Error(get(a).full_name), { status: 422 }); get(a).visibility = a.private ? 'private' : 'public' },
   replaceAllTopics: async (a) => { calls.push('topics'); get(a).topics = a.names } } } }
 const fn = new (Object.getPrototypeOf(async () => {}).constructor)('octokit', 'core', 'context', 'require', fs.readFileSync(script, 'utf8'))
-fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs.writeFileSync('out.json', JSON.stringify({ state, logs, calls, index: JSON.parse(fs.readFileSync('index/repos.json')) })))
+fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs.writeFileSync('out.json', JSON.stringify({ state, logs, calls, summary: summary.join('\n'), index: JSON.parse(fs.readFileSync('index/repos.json')) })))
 '''
 def repo(name, **kw):
     return {**dict(name=name, full_name=f'o/{name}', owner={'login': 'o'}, visibility='public', fork=False, archived=False, topics=['kept'], html_url='u', description=None), **kw}
@@ -26,6 +27,7 @@ def run(wf, dry=None, index=(), fail=''):
     assert (d / 'out.json').exists(), p.stderr
     r = json.loads((d / 'out.json').read_text())
     assert 'o/' not in ' '.join(r['logs']), r['logs']  # no repo name may reach the log
+    assert not [x for x in r['state'] if x['visibility'] == 'private' and f"[{x['full_name']}]" in r['summary']], r['summary']
     r['vis'] = {x['name']: x['visibility'] for x in r['state']}; r['topics'] = {x['name']: x['topics'] for x in r['state']}
     r['names'] = [x['full_name'] for x in r['index']]; r['code'] = p.returncode
     return r
@@ -40,4 +42,8 @@ r = run('make-private', 'false', ['o/two', 'o/secret', 'x/unknown']); assert r['
 r = run('make-private', 'false', ALL, 'one'); assert r['code'] == 1 and r['topics']['one'] == ['kept'] and 'o/one' in r['names'] and 'o/two' not in r['names']
 r = run('make-public', 'false', ['o/one']); assert r['vis']['hid'] == 'public' and r['vis']['secret'] == 'private' and r['topics']['hid'] == ['kept'] and r['names'] == ['o/hid', 'o/one']
 r = run('make-public', 'false', [], 'hid'); assert r['code'] == 1 and r['names'] == [] and r['vis']['hid'] == 'private'
+r = run('list-public-repos'); assert '| Public, saved to the index | 5 |' in r['summary'] and '[o/one]' in r['summary']
+r = run('make-private', 'true', ALL); assert 'dry run' in r['summary'] and '| Would become private | 2 |' in r['summary'] and '| Skipped: fork | 1 |' in r['summary']
+r = run('make-private', 'false', ALL); assert '| Made private | 2 |' in r['summary'] and '[o/fork]' in r['summary']
+r = run('make-public', 'false', []); assert '| Made public | 1 |' in r['summary'] and '[o/hid]' in r['summary']
 print('ok')

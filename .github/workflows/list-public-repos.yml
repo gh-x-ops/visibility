@@ -35,6 +35,11 @@ jobs:
             }
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+            // Shown on the run page. Names only repos that are public when it is written.
+            const report = (title, counts, heading, names) => core.summary.addRaw([
+              `## ${title}`, '', '| | Repos |', '| --- | ---: |', ...counts.map(([k, v]) => `| ${k} | ${v} |`), '',
+              ...(names.length ? [`**${heading}**`, '', ...names.sort().map((n) => `- [${n}](https://github.com/${n})`), ''] : []),
+            ].join('\n')).write()
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -43,7 +48,10 @@ jobs:
             }
             core.info(`The token can reach ${repos.length} repos`)
 
-            save(repos.filter((r) => r.visibility === 'public').map(row))
+            const rows = repos.filter((r) => r.visibility === 'public').map(row)
+            save(rows)
+            await report('Public repos listed', [['Repos the app can reach', repos.length], ['Public, saved to the index', rows.length], ['Not public', repos.length - rows.length]],
+              'Public repos', rows.map((r) => r.full_name))
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.

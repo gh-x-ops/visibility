@@ -42,6 +42,11 @@ jobs:
             }
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+            // Shown on the run page. Names only repos that are public when it is written.
+            const report = (title, counts, heading, names) => core.summary.addRaw([
+              `## ${title}`, '', '| | Repos |', '| --- | ---: |', ...counts.map(([k, v]) => `| ${k} | ${v} |`), '',
+              ...(names.length ? [`**${heading}**`, '', ...names.sort().map((n) => `- [${n}](https://github.com/${n})`), ''] : []),
+            ].join('\n')).write()
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -63,7 +68,19 @@ jobs:
               !r.fork && !r.archived && r.full_name.toLowerCase() !== self)
             core.info(`The index lists ${listed.size} repos, ${listed.size - work.length} of them skipped`)
             core.info(`${dryRun ? 'Dry run: would make' : 'Making'} ${work.length} repos private`)
-            if (dryRun) return
+            const found = repos.filter((r) => listed.has(r.full_name.toLowerCase()) && r.visibility === 'public')
+            const count = (test) => found.filter(test).length
+            const isSelf = (r) => r.full_name.toLowerCase() === self
+            const skipped = [
+              ['Skipped: fork', count((r) => r.fork)],
+              ['Skipped: archived', count((r) => !r.fork && r.archived)],
+              ['Skipped: this repo', count((r) => !r.fork && !r.archived && isSelf(r))],
+              ['Skipped: not public now, or not reachable', listed.size - found.length],
+            ]
+            if (dryRun) {
+              return report('Make private: dry run, nothing changed', [['Listed in the index', listed.size], ['Would become private', work.length], ...skipped],
+                'Would become private', work.map((r) => r.full_name))
+            }
 
             const hidden = new Set()
             for (const r of work) {
@@ -80,7 +97,10 @@ jobs:
             }
             core.info(`Made ${hidden.size} of ${work.length} repos private`)
             const visible = new Set(repos.filter((r) => r.visibility === 'public').map((r) => r.full_name.toLowerCase()))
-            save(rows.filter((r) => visible.has(r.full_name.toLowerCase()) && !hidden.has(r.full_name.toLowerCase())))
+            const left = rows.filter((r) => visible.has(r.full_name.toLowerCase()) && !hidden.has(r.full_name.toLowerCase()))
+            save(left)
+            await report('Repos made private', [['Listed in the index', listed.size], ['Made private', hidden.size], ['Failed', work.length - hidden.size], ...skipped],
+              'Still public, kept in the index', left.map((r) => r.full_name))
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.

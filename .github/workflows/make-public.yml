@@ -42,6 +42,11 @@ jobs:
             }
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+            // Shown on the run page. Names only repos that are public when it is written.
+            const report = (title, counts, heading, names) => core.summary.addRaw([
+              `## ${title}`, '', '| | Repos |', '| --- | ---: |', ...counts.map(([k, v]) => `| ${k} | ${v} |`), '',
+              ...(names.length ? [`**${heading}**`, '', ...names.sort().map((n) => `- [${n}](https://github.com/${n})`), ''] : []),
+            ].join('\n')).write()
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -58,7 +63,7 @@ jobs:
             const work = repos.filter((r) => r.visibility === 'private' && (r.topics ?? []).includes(TOPIC) &&
               !r.archived && r.full_name.toLowerCase() !== self)
             core.info(`${dryRun ? 'Dry run: would make' : 'Making'} ${work.length} repos public`)
-            if (dryRun) return
+            if (dryRun) return report('Make public: dry run, nothing changed', [['Would become public', work.length]], '', [])
 
             const restored = []
             for (const r of work) {
@@ -74,6 +79,8 @@ jobs:
             const rows = JSON.parse(fs.readFileSync(INDEX, 'utf8'))
             const names = new Set(restored.map((r) => r.full_name))
             save([...rows.filter((r) => !names.has(r.full_name)), ...restored])
+            await report('Repos made public', [['Hidden by this tool', work.length], ['Made public', restored.length], ['Failed', work.length - restored.length]],
+              'Public again', restored.map((r) => r.full_name))
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.
