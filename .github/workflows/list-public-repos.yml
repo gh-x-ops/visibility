@@ -60,6 +60,8 @@ jobs:
     env:
       ACCOUNT: ${{ matrix.account.login }}
       INSTALLATION_ID: ${{ matrix.installation_id }}
+      # What the account granted the app, not what this workflow's app-store rule passes on.
+      PERMISSIONS: ${{ toJSON(matrix.permissions) }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
@@ -100,6 +102,18 @@ jobs:
               return core.summary.addRaw([`## ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
+            const permissions = JSON.parse(process.env.PERMISSIONS)
+            const canRead = ['read', 'write'].includes(permissions.metadata)
+            const canChange = permissions.administration === 'write'
+
+            fs.mkdirSync('index', { recursive: true })
+            fs.writeFileSync(`index/${process.env.INSTALLATION_ID}.permissions.json`, JSON.stringify({
+              can_read_metadata: canRead, can_change_visibility: canChange, permissions,
+            }, null, 2) + '\n')
+            const answer = (yes) => (yes ? 'yes' : 'no')
+            const granted = `Can read repo metadata: ${answer(canRead)}. Can change visibility: ${answer(canChange)}.`
+            if (!canRead || !canChange) core.warning(`${account}: ${granted}`)
+
             let repos
             try {
               repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
@@ -112,7 +126,7 @@ jobs:
             const found = repos.filter(isPublic)
             save(Object.fromEntries(found.map((r) => [r.name, meta(r)])))
             for (const r of found) show(r, ['public'], ...(r.fork ? ['fork'] : []), ...(r.archived ? ['archived'] : []))
-            await report('Public repos')
+            await report('Public repos', [granted])
 
       - name: Commit the index
         # Also after a partial failure, so the index matches what did change.

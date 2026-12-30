@@ -16,13 +16,13 @@ fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs
 '''
 def repo(name, **kw):
     return {**dict(name=name, full_name=f'o/{name}', owner={'login': 'o'}, visibility='public', fork=False, archived=False, topics=['kept'], html_url='u', description=None, id=sum(map(ord, name)), node_id='n', private=kw.get('visibility') == 'private', temp_clone_token='SECRET'), **kw}
-def run(wf, index=(), fail='', extra=()):
+def run(wf, index=(), fail='', extra=(), perms={'metadata': 'read', 'administration': 'write'}):
     steps = yaml.safe_load((ROOT / f'.github/workflows/{wf}.yml').read_text())['jobs']['run']['steps']
     state = [repo('one'), repo('two'), repo('fork', fork=True), repo('old', archived=True), repo('tool'), repo('secret', visibility='private'), repo('hid', visibility='private', topics=['kept', 'visibility-managed']), *extra]
     d = pathlib.Path(tempfile.mkdtemp()); (d / 'index').mkdir()
     if index is not None: (d / 'index/77.json').write_text(json.dumps(index if isinstance(index, dict) else {n: {} for n in index}))
     (d / 's.js').write_text(steps[1]['with']['run']); (d / 'h.js').write_text(HARNESS); (d / 'state.json').write_text(json.dumps(state))
-    p = subprocess.run(['node', 'h.js', 's.js', 'state.json', fail], cwd=d, env={'PATH': os.environ['PATH'], 'ACCOUNT': 'o', 'INSTALLATION_ID': '77'}, capture_output=True, text=True)
+    p = subprocess.run(['node', 'h.js', 's.js', 'state.json', fail], cwd=d, env={'PATH': os.environ['PATH'], 'ACCOUNT': 'o', 'INSTALLATION_ID': '77', 'PERMISSIONS': json.dumps(perms)}, capture_output=True, text=True)
     assert (d / 'out.json').exists(), p.stderr
     r = json.loads((d / 'out.json').read_text())
     out = r['summary'] + ' '.join(r['logs'])
@@ -32,6 +32,7 @@ def run(wf, index=(), fail='', extra=()):
         assert r['vis'][n] == 'public' or (f'o/{n}' not in out and n not in (r['index'] or {})), out
     assert 'SECRET' not in json.dumps(r['index'])
     assert not [u for u in re.findall(r'img.shields.io/[^)]*', out) if '/o/' in u], out
+    f = d / 'index/77.permissions.json'; r['perms'] = json.loads(f.read_text()) if f.exists() else None
     r['names'] = sorted(r['index'] or {}); r['code'] = p.returncode
     return r
 def line(r, name):
@@ -57,4 +58,9 @@ r = run('make-private', ['app-store'], extra=[store]); assert not r['calls'] and
 ID = lambda n: sum(map(ord, n))
 r = run('make-private', {'before-rename': dict(id=ID('one')), 'two': dict(id=999)}); assert r['vis']['one'] == 'private' and r['vis']['two'] == 'public' and r['names'] == ['two'], r
 r = run('make-public', {'old-name': dict(id=ID('hid'))}); assert r['names'] == ['hid'], r['names']
+P = {'metadata': 'read', 'administration': 'read'}
+r = run('list-public-repos', None); assert r['perms'] == dict(can_read_metadata=True, can_change_visibility=True, permissions={'metadata': 'read', 'administration': 'write'}) and 'Can change visibility: yes' in r['summary']
+r = run('list-public-repos', None, perms=P); assert r['perms']['can_change_visibility'] is False and r['names'] == ALL and r['code'] == 0
+for wf in ('make-private', 'make-public'):
+    r = run(wf, ALL, perms=P); assert not r['calls'] and r['names'] == ALL and 'Skipped: the app needs' in r['summary']
 print('ok')

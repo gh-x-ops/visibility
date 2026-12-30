@@ -10,6 +10,8 @@ Indexes the public repos of every account the GitHub App `gh-repo-meta` is insta
 
 The installation ID stays the same when an account is renamed. Each run page shows which ID belongs to which account. Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. A repo renamed after listing is still found by its `id`. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
 
+The listing also writes `index/<installation ID>.permissions.json`, with the permissions the account granted the app and two answers: `can_read_metadata` and `can_change_visibility` (Administration write). An app-store rule can still give a workflow less than that. The other two workflows check the permissions live and skip an account where the app can't change visibility.
+
 Each workflow runs one job per account. Fill in `account` to run on only one.
 
 Each job lists its repos one per line with coloured badges, in the summary and the log, for example `public → private` or `public fork`. A repo that was private and stays private is only counted, never named.

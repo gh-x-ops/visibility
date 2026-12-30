@@ -60,6 +60,8 @@ jobs:
     env:
       ACCOUNT: ${{ matrix.account.login }}
       INSTALLATION_ID: ${{ matrix.installation_id }}
+      # What the account granted the app, not what this workflow's app-store rule passes on.
+      PERMISSIONS: ${{ toJSON(matrix.permissions) }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
@@ -98,6 +100,15 @@ jobs:
               for (const e of extra) core.info(e)
               const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
               return core.summary.addRaw([`## ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+            }
+
+            const permissions = JSON.parse(process.env.PERMISSIONS)
+            const canRead = ['read', 'write'].includes(permissions.metadata)
+            const canChange = permissions.administration === 'write'
+
+            if (!canChange) {
+              core.warning(`${account}: skipped, the app needs Administration write there to change visibility.`)
+              return report('Make private', ['Skipped: the app needs Administration write on this account to change visibility.'])
             }
 
             let repos
