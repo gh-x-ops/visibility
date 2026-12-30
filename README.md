@@ -8,7 +8,7 @@ Indexes the public repos of every account the GitHub App `gh-repo-meta` is insta
 | Make repos private | Hides the repos listed in those files, then removes them from the files. |
 | Make repos public | Restores every repo hidden by this tool, then adds it back to its file. |
 
-Each file maps a repo's name to the full repo object GitHub returned. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
+Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. To keep a repo public, delete its entry on `main` before running "Make repos private". **There is no dry run, so review the files first.**
 
 Each workflow runs one job per account. Fill in `account` to run on only one.
 

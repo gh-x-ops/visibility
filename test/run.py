@@ -15,7 +15,7 @@ const fn = new (Object.getPrototypeOf(async () => {}).constructor)('octokit', 'c
 fn(octokit, core, { repo: { owner: 'o', repo: 'tool' } }, require).then(() => fs.writeFileSync('out.json', JSON.stringify({ state, logs, calls, summary: summary.join('\n'), index: fs.existsSync('index/o.json') ? JSON.parse(fs.readFileSync('index/o.json')) : null })))
 '''
 def repo(name, **kw):
-    return {**dict(name=name, full_name=f'o/{name}', owner={'login': 'o'}, visibility='public', fork=False, archived=False, topics=['kept'], html_url='u', description=None, temp_clone_token='SECRET'), **kw}
+    return {**dict(name=name, full_name=f'o/{name}', owner={'login': 'o'}, visibility='public', fork=False, archived=False, topics=['kept'], html_url='u', description=None, id=1, node_id='n', private=kw.get('visibility') == 'private', temp_clone_token='SECRET'), **kw}
 def run(wf, index=(), fail='', extra=()):
     steps = yaml.safe_load((ROOT / f'.github/workflows/{wf}.yml').read_text())['jobs']['run']['steps']
     state = [repo('one'), repo('two'), repo('fork', fork=True), repo('old', archived=True), repo('tool'), repo('secret', visibility='private'), repo('hid', visibility='private', topics=['kept', 'visibility-managed']), *extra]
@@ -37,7 +37,7 @@ def run(wf, index=(), fail='', extra=()):
 def line(r, name):
     return next((re.sub(r'!\[([^]]*)\]\([^)]*\)', r'\1', l.split('|')[2]).strip() for l in r['summary'].splitlines() if f'[o/{name}]' in l), None)
 ALL = ['fork', 'old', 'one', 'tool', 'two']
-r = run('list-public-repos', None); assert r['names'] == ALL and not r['calls'] and r['code'] == 0 and r['index']['one']['html_url'] == 'u' and r['index']['one']['topics'] == ['kept']
+r = run('list-public-repos', None); assert r['names'] == ALL and not r['calls'] and r['code'] == 0 and r['index']['one'] == dict(id=1, node_id='n', name='one', full_name='o/one', private=False)
 assert [line(r, n) for n in ('one', 'fork', 'old')] == ['public', 'public fork', 'public archived'] and '## Public repos: o' in r['summary']
 r = run('make-private', ALL); assert r['vis'] == dict(one='private', two='private', fork='public', old='public', tool='public', secret='private', hid='private'), r
 assert r['names'] == ['fork', 'old', 'tool'] and r['topics']['one'] == ['kept', 'visibility-managed']
@@ -50,7 +50,7 @@ want = dict(one='public → private', fork='public fork', old='public archived',
 r = run('make-private', ['one', 'fork', 'old', 'tool']); assert {n: line(r, n) for n in want} == want, r['summary']
 assert any(re.sub(r'\x1b\[\d+m', '', l) == 'o/one: public → private' for l in r['logs']), r['logs']
 r = run('make-public', ['one']); assert r['vis']['hid'] == 'public' and r['vis']['secret'] == 'private' and r['topics']['hid'] == ['kept'] and r['names'] == ['hid', 'one']
-assert r['index']['hid']['visibility'] == 'public' and r['index']['hid']['topics'] == ['kept'] and line(r, 'hid') == 'private → public' and line(r, 'one') == 'public already public'
+assert r['index']['hid'] == dict(id=1, node_id='n', name='hid', full_name='o/hid', private=False) and line(r, 'hid') == 'private → public' and line(r, 'one') == 'public already public'
 r = run('make-public', [], 'hid'); assert r['code'] == 1 and r['names'] == [] and r['vis']['hid'] == 'private' and '1 hidden repos could not' in r['summary']
 store = repo('app-store', full_name='din-vin/app-store', owner={'login': 'din-vin'})
 r = run('make-private', ['app-store'], extra=[store]); assert not r['calls'] and r['vis']['app-store'] == 'public' and r['names'] == ['app-store'] and 'needed_by_these_workflows' in r['summary']

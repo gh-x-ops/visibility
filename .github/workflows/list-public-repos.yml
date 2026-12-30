@@ -71,15 +71,14 @@ jobs:
             const fs = require('fs')
             const account = process.env.ACCOUNT
             const INDEX = `index/${account}.json`
-            // { [repo name]: GitHub's full repo object }, public repos only.
+            // { [repo name]: { id, node_id, name, full_name, private } }, public repos only.
             const load = () => (fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : {})
             const save = (index) => {
               const sorted = Object.fromEntries(Object.entries(index).sort(([a], [b]) => a.localeCompare(b)))
               fs.mkdirSync('index', { recursive: true })
               fs.writeFileSync(INDEX, JSON.stringify(sorted, null, 2) + '\n')
             }
-            // GitHub can include a clone token. It is a credential, so it is never saved.
-            const meta = ({ temp_clone_token, ...repo }) => repo
+            const meta = ({ id, node_id, name, full_name, private: isPrivate }) => ({ id, node_id, name, full_name, private: isPrivate })
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
 
