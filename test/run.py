@@ -5,7 +5,7 @@ HARNESS = r'''
 const [,, script, statePath, failOn] = process.argv
 const fs = require('fs')
 const state = JSON.parse(fs.readFileSync(statePath)), logs = [], calls = [], summary = []
-const core = { info: (m) => logs.push(m), setFailed: (m) => { logs.push('FAILED ' + m); process.exitCode = 1 },
+const core = { warning: (m) => logs.push('WARN ' + m), info: (m) => logs.push(m), setFailed: (m) => { logs.push('FAILED ' + m); process.exitCode = 1 },
   summary: { addRaw(m) { summary.push(m); return this }, write: async () => {} } }
 const get = (a) => state.find((r) => r.full_name === `${a.owner}/${a.repo}`)
 const octokit = { paginate: async () => structuredClone(state), rest: { apps: {}, repos: {
@@ -38,7 +38,7 @@ for dry in (None, '', 'true'):
         r = run(wf, dry, ALL); assert not r['calls'] and r['names'] == ALL and 'Dry run' in r['logs'][-1]
 r = run('make-private', 'false', ALL); assert r['vis'] == dict(one='private', two='private', fork='public', old='public', tool='public', secret='private', hid='private'), r
 assert r['names'] == ['o/fork', 'o/old', 'o/tool'] and r['topics']['one'] == ['kept', 'visibility-managed']
-r = run('make-private', 'false', ['o/two', 'o/secret', 'x/unknown']); assert r['vis']['one'] == 'public' and r['vis']['two'] == 'private' and r['names'] == []
+r = run('make-private', 'false', ['o/two', 'o/secret', 'x/unknown']); assert r['vis']['one'] == 'public' and r['vis']['two'] == 'private' and r['names'] == ['x/unknown'] and '| Skipped: the token cannot reach it | 1 |' in r['summary'] and '| Skipped: not public now | 1 |' in r['summary'] and 'x/unknown' not in r['summary']
 r = run('make-private', 'false', ALL, 'one'); assert r['code'] == 1 and r['topics']['one'] == ['kept'] and 'o/one' in r['names'] and 'o/two' not in r['names']
 r = run('make-public', 'false', ['o/one']); assert r['vis']['hid'] == 'public' and r['vis']['secret'] == 'private' and r['topics']['hid'] == ['kept'] and r['names'] == ['o/hid', 'o/one']
 r = run('make-public', 'false', [], 'hid'); assert r['code'] == 1 and r['names'] == [] and r['vis']['hid'] == 'private'
