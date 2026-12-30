@@ -41,7 +41,8 @@ jobs:
           ACCOUNT: ${{ inputs.account }}
         run: |
           picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
-          jq -r '"Accounts: \(map(.account.login) | join(", "))"' <<<"$picked" | tee -a "$GITHUB_STEP_SUMMARY"
+          names='map(.account.login) | join(", ")'
+          echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
           [ "$picked" != '[]' ] || echo '::warning::No matching installation'
