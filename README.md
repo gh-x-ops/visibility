@@ -28,7 +28,7 @@ No secret is stored here. Each workflow trades its GitHub OIDC token for a GitHu
 | `gh-app-tests/repo-visibility/.github/workflows/make-private.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 | `gh-app-tests/repo-visibility/.github/workflows/make-public.yml@refs/heads/main` | `metadata: read`, `administration: write` |
 
-Set the Actions variable `APP_ID` to the GitHub App's numeric ID.
+The workflows use the GitHub App `gh-repo-meta` (ID 6468060), installed on all repos in this org.
 
 ## Tests
 

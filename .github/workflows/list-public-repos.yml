@@ -22,7 +22,7 @@ jobs:
       - name: List public repos
         uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
         with:
-          app-id: ${{ vars.APP_ID }}
+          app-id: 6468060 # gh-repo-meta
           run: |
             const fs = require('fs')
             const INDEX = 'index/repos.json'
