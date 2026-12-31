@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One summary table for the whole run: every account, and every attempt merged into one row per repo."""
+"""This job's summary table: one row per repo, with every attempt of the run merged in."""
 
 import json
 import os
@@ -10,12 +10,14 @@ import time
 REPO = os.environ["GITHUB_REPOSITORY"]
 RUN_ID = os.environ["GITHUB_RUN_ID"]
 ATTEMPT = int(os.environ["GITHUB_RUN_ATTEMPT"])
+JOB = os.environ["JOB"]
+# Written by the step before. Missing if the job stopped early.
+REPORT = os.path.join(os.environ["RUNNER_TEMP"], "visibility-report.json")
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STAMP = re.compile(r"^\ufeff?\d{4}-\d{2}-\d{2}T\S+Z ")
 # Runs from before the VISIBILITY_REPORT line only have these.
 ROW = re.compile(r"^([\w.-]+/[\w.-]+): ((?:public|private)\b.*)$")
-JOB = re.compile(r"(?:^| / )(\S+) \(app \d+\)$")
 COLORS = {"public": "2ea44f", "private": "d73a49", "failed": "b60205"}
 STATES = ("public", "private")
 
@@ -49,18 +51,21 @@ def parse_old(text):
     return states, [" ".join(words)] if words else []
 
 
-def read_report(log):
-    """The repos a job showed as {name: (states, notes)}, and its extra lines. None if it never got that far."""
+def rows_of(report):
+    return {r["name"]: (r["states"], r["notes"]) for r in report["lines"]}
+
+
+def read_rows(log):
+    """The repos a job showed, as {name: (states, notes)}."""
     rows = {}
     for raw in log.splitlines():
         line = ANSI.sub("", STAMP.sub("", raw)).strip()
         if line.startswith("VISIBILITY_REPORT {"):
-            report = json.loads(line.split(" ", 1)[1])
-            return {r["name"]: (r["states"], r["notes"]) for r in report["lines"]}, report["extra"]
+            return rows_of(json.loads(line.split(" ", 1)[1]))
         match = ROW.match(line)
         if match:
             rows[match[1]] = parse_old(match[2])
-    return (rows, []) if rows else None
+    return rows
 
 
 def merge(table, rows):
@@ -78,37 +83,30 @@ def badge(text):
 
 
 def main():
-    table, notes = {}, {}
-    for attempt in range(1, ATTEMPT + 1):
+    table, notes = {}, []
+    for attempt in range(1, ATTEMPT):
         jobs = json.loads(gh(f"repos/{REPO}/actions/runs/{RUN_ID}/attempts/{attempt}/jobs?per_page=100"))["jobs"]
-        for job in jobs:
-            match = JOB.search(job["name"])
-            if not match or job["status"] != "completed":
-                continue
-            account = match[1]
-            log = read_log(job["id"])
-            report = read_report(log) if log else None
-            if report:
-                merge(table, report[0])
-                notes[account] = report[1]
-            elif not log:
-                notes[account] = ["The log of this job could not be read, so its repos are missing here."]
-            elif job["conclusion"] != "success":
-                notes[account] = ["This job stopped before it could report its repos. See its log."]
+        job = next((j for j in jobs if j["name"] == JOB or j["name"].endswith(f" / {JOB}")), None)
+        log = read_log(job["id"]) if job else None
+        if log:
+            merge(table, read_rows(log))
+        elif job:
+            notes.append("An earlier attempt's log could not be read, so its repos may be missing here.")
+    if os.path.exists(REPORT):
+        with open(REPORT, encoding="utf-8") as fh:
+            report = json.load(fh)
+        merge(table, rows_of(report))
+        # On a rerun, the repos hidden earlier are already in the table.
+        notes += [n for n in report["extra"] if ATTEMPT == 1 or not n.endswith("were already private.")]
+    else:
+        notes.append("This job stopped before it could report its repos. See its log.")
 
     lines = ["| Repo | Visibility |", "| --- | --- |"] if table else ["No repos to show."]
     for name, (states, extra) in sorted(table.items(), key=lambda item: item[0].lower()):
         cell = " ".join([" → ".join(map(badge, states)), *map(badge, extra)])
         lines.append(f"| [{name}](https://github.com/{name}) | {cell} |")
-    lines.append("")
-    for account, extra in sorted(notes.items(), key=lambda item: item[0].lower()):
-        for note in extra:
-            # Nothing to act on: the repos hidden earlier in this run are already in the table.
-            if note.startswith("Can read repo metadata: yes. Can change visibility: yes"):
-                continue
-            if ATTEMPT > 1 and note.endswith("were already private."):
-                continue
-            lines.append(f"- {account}: {note}")
+    for note in notes:
+        lines += ["", note]
     if ATTEMPT > 1:
         url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{ATTEMPT - 1}"
         lines += ["", f"Rerun, includes the [previous run]({url})."]

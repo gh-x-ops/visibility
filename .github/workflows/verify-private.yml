@@ -48,6 +48,7 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       id-token: write
     timeout-minutes: 30
@@ -88,7 +89,9 @@ jobs:
               const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
-              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
+              const result = JSON.stringify({ title, account, lines, extra })
+              core.info('VISIBILITY_REPORT ' + result)
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/visibility-report.json`, result)
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -161,14 +164,9 @@ jobs:
             if (failed) extra.push(`${failed} indexed repos failed verification.`)
             await report('Verify private', extra)
 
-  # One table for all accounts. A rerun merges in what its earlier attempts did.
-  summary:
-    name: Summary
-    needs: run
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    timeout-minutes: 10
-    steps:
-      - uses: gh-x-ops/visibility/.github/actions/summary@main
+      # One table per account. A rerun merges in what this job did before.
+      - name: Summary
+        if: ${{ !cancelled() }}
+        uses: gh-x-ops/visibility/.github/actions/summary@main
+        with:
+          job: ${{ matrix.account.login }} (app ${{ matrix.app_id }})

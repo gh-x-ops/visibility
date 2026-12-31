@@ -1,9 +1,14 @@
 name: Summary
-description: Write one table for all accounts, including what earlier attempts of this run did.
+description: Write this job's repo table. On a rerun, merge in what the job did in earlier attempts.
+inputs:
+  job:
+    description: This job's name, to find it in earlier attempts.
+    required: true
 runs:
   using: composite
   steps:
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        JOB: ${{ inputs.job }}
       run: python3 "$GITHUB_ACTION_PATH/summary.py"

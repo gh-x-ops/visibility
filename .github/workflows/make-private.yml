@@ -48,6 +48,7 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       id-token: write
     timeout-minutes: 30
@@ -88,7 +89,7 @@ jobs:
             // GitHub's error text can name a private repo, so only the status is logged.
             const status = (err) => `HTTP ${err.status ?? 'unknown'}`
 
-            // One line per repo in the log. The summary job builds its table from the VISIBILITY_REPORT line. Never pass a repo that was private and stays private.
+            // One line per repo in the log. The Summary step builds its table from the report file, and a rerun from this log. Never pass a repo that was private and stays private.
             const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31] }
             const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
             const lines = []
@@ -98,7 +99,9 @@ jobs:
               const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
-              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
+              const result = JSON.stringify({ title, account, lines, extra })
+              core.info('VISIBILITY_REPORT ' + result)
+              fs.writeFileSync(`${process.env.RUNNER_TEMP}/visibility-report.json`, result)
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -195,14 +198,9 @@ jobs:
           done
           echo '::error::Could not push the index'; exit 1
 
-  # One table for all accounts. A rerun merges in what its earlier attempts did.
-  summary:
-    name: Summary
-    needs: run
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-    timeout-minutes: 10
-    steps:
-      - uses: gh-x-ops/visibility/.github/actions/summary@main
+      # One table per account. A rerun merges in what this job did before.
+      - name: Summary
+        if: ${{ !cancelled() }}
+        uses: gh-x-ops/visibility/.github/actions/summary@main
+        with:
+          job: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
