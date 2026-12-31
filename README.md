@@ -59,7 +59,7 @@ This repo is public, so any repo can call it. The app-store rules decide which c
 - Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. A renamed repo is still found by its `id`, and a renamed account keeps its file.
 - There is no dry run. Review the files before running `make-private.yml`. Set `account` to run on one account only.
 - Each run lists its repos one per line with coloured badges, for example `public → private`. A repo that was private and stays private is only counted, never named. Verify also names the private repos that **Make repos private** hid, found by their topic.
-- Each account gets its own summary table, shown when its job finishes. Verify writes one table for all accounts at the end. On a rerun, the table also includes what that job did before, one row per repo, with a link to the previous run below.
+- Each account gets its own summary table, shown when its job finishes. An account with nothing to show gets none. Verify writes one table for all accounts at the end. On a rerun, the table also includes what that job did before, one row per repo, with a link to the previous run below.
 - To include an older run that can't be rerun, start a new run and put its link in `previous_run` (**Make repos private** and **Make repos public**).
 - A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed.
 - Skipped: archived repos, forks when hiding (GitHub does not allow a public fork to be made private), the caller repo, this repo, and `din-vin/app-store`, which the workflows depend on. Verify allows those same public leftovers.

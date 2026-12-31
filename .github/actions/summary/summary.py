@@ -175,6 +175,8 @@ def main():
     else:
         notes.append("This job stopped before it could report its repos. See its log.")
 
+    if not table and not notes:
+        return print("No repos to show, so no summary")
     if link:
         notes.append(f"Includes the [previous run]({link}).")
     write(table, notes)
