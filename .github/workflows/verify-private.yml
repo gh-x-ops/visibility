@@ -63,6 +63,9 @@ jobs:
     steps:
       # Checks out the calling repo, which holds the index.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          # The latest index, not the one from the run's first attempt, so a rerun can still push its changes.
+          ref: ${{ github.ref }}
 
       - name: Verify repos private
         uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
