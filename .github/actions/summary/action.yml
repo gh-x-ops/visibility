@@ -1,9 +1,9 @@
 name: Summary
-description: Write this job's repo table. On a rerun, merge in what the job did in earlier attempts.
+description: Write one job's repo table, merged with its earlier attempts, or one table for all jobs of the run.
 inputs:
   job:
-    description: This job's name, to find it in earlier attempts.
-    required: true
+    description: This job's name, to find it in earlier attempts. Empty means all jobs of the run in one table.
+    default: ''
   previous-run:
     description: ID or link of an earlier run in the calling repo to merge in.
     default: ''

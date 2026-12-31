@@ -48,7 +48,6 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
       id-token: write
     timeout-minutes: 30
@@ -89,9 +88,7 @@ jobs:
               const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
-              const result = JSON.stringify({ title, account, lines, extra })
-              core.info('VISIBILITY_REPORT ' + result)
-              fs.writeFileSync(`${process.env.RUNNER_TEMP}/visibility-report.json`, result)
+              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -103,10 +100,6 @@ jobs:
 
             const index = load()
             const keys = Object.keys(index)
-            if (!keys.length) {
-              await report('Verify private', ['No repos to show.'])
-              return
-            }
 
             let repos
             try {
@@ -122,11 +115,24 @@ jobs:
             const byId = new Map(repos.map((r) => [r.id, r]))
             const byName = new Map(repos.map((r) => [r.name, r]))
 
-            let forks = 0
-            let priv = 0
-            let pub = 0
-            let failed = 0
-            for (const key of keys.sort((a, b) => a.localeCompare(b))) {
+            const TOPIC = 'visibility-managed' // marks repos hidden by make-private
+            const check = (r, listed) => {
+              const isPublic = r.visibility === 'public'
+              const notes = []
+              if (r.fork) notes.push('fork')
+              if (r.archived) notes.push('archived')
+              if (isSelf(r)) notes.push('runs these workflows')
+              if (isAppStore(r)) notes.push('needed by these workflows')
+              // GitHub does not allow a public fork to be made private. The others are skipped by make-private too.
+              const allowedPublic = notes.length > 0
+              if (isPublic && !listed && !allowedPublic) notes.push('not in index')
+              show(r, isPublic ? ['public'] : ['public', 'private'], ...notes)
+              if (isPublic && listed && !allowedPublic) core.setFailed('A repo that should be private is still public')
+            }
+
+            // Everything that is public, and everything make-private hid. Any other private repo is never named.
+            const seen = new Set()
+            for (const key of keys) {
               const listed = index[key]
               let r = (listed.id && byId.get(listed.id)) || byName.get(listed.name || key)
               if (!r && listed.full_name) {
@@ -134,39 +140,28 @@ jobs:
                 r = await octokit.rest.repos.get({ owner, repo }).then((res) => res.data).catch(() => null)
               }
               if (!r) {
-                failed++
-                show({ full_name: listed.full_name || `${account}/${listed.name || key}` }, ['public'], 'failed')
+                show({ full_name: listed.full_name || `${account}/${listed.name || key}` }, [], 'not reachable')
                 core.setFailed('An indexed repo could not be reached')
                 continue
               }
-              const visibility = r.visibility === 'public' ? 'public' : 'private'
-              const notes = []
-              if (r.fork) notes.push('fork')
-              if (r.archived) notes.push('archived')
-              if (isSelf(r)) notes.push('runs these workflows')
-              if (isAppStore(r)) notes.push('needed by these workflows')
-              show(r, [visibility], ...notes)
-              if (r.fork) forks++
-              else if (visibility === 'private') priv++
-              else pub++
-              // GitHub does not allow a public fork to be made private. Archived repos and the workflow repos are skipped the same way as make-private.
-              const allowedPublic = r.fork || r.archived || isSelf(r) || isAppStore(r)
-              if (visibility === 'public' && !allowedPublic) {
-                failed++
-                core.setFailed(`An indexed repo is still public`)
-              }
+              seen.add(r.id)
+              check(r, true)
             }
+            for (const r of repos) {
+              if (seen.has(r.id)) continue
+              const managed = (r.topics ?? []).includes(TOPIC)
+              if (r.visibility === 'public' || managed) check(r, managed)
+            }
+            await report('Verify private')
 
-            const extra = []
-            extra.push(`${priv} indexed repos are private.`)
-            if (forks) extra.push(`${forks} indexed repos are forks.`)
-            if (pub) extra.push(`${pub} indexed repos are still public.`)
-            if (failed) extra.push(`${failed} indexed repos failed verification.`)
-            await report('Verify private', extra)
-
-      # One table per account. A rerun merges in what this job did before.
-      - name: Summary
-        if: ${{ !cancelled() }}
-        uses: gh-x-ops/visibility/.github/actions/summary@main
-        with:
-          job: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
+  # One table for all accounts, written when they are all checked.
+  summary:
+    name: Summary
+    needs: run
+    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    timeout-minutes: 10
+    steps:
+      - uses: gh-x-ops/visibility/.github/actions/summary@main
