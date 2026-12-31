@@ -106,7 +106,7 @@ jobs:
               for (const e of extra) core.info(e)
               const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
               core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
-              return core.summary.addRaw([`## Attempt ${process.env.GITHUB_RUN_ATTEMPT}: ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+              return core.summary.addRaw([...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)

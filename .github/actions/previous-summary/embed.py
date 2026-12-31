@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed earlier attempt results in the job summary and link to their logs."""
+"""On a rerun, put earlier tables above the current summary and link the previous attempt."""
 
 import json
 import os
@@ -91,30 +91,18 @@ def download_logs(job_id):
     raise RuntimeError(f"Could not download logs for job {job_id}")
 
 
-def render(n, job, rows, extra, title, account):
-    run_url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{n}"
-    job_url = job.get("html_url") or run_url
-    heading = f"## Attempt {n}"
-    if title and account:
-        heading += f": {title}: {account}"
-    lines = [
-        heading,
-        "",
-        f"[Attempt {n} run]({run_url}) · [Attempt {n} job logs]({job_url})",
-        "",
-    ]
-    if rows:
-        lines += ["| Repo | Visibility |", "| --- | --- |"]
-        for name, cell in rows:
-            lines.append(f"| [{name}](https://github.com/{name}) | {render_cell(cell)} |")
-    elif extra:
-        lines.append("No repos to show.")
-    else:
-        lines.append("No report lines were found in the earlier logs.")
-    lines.append("")
-    for item in extra:
-        lines += [item, ""]
+def render_table(rows):
+    lines = ["| Repo | Visibility |", "| --- | --- |"]
+    for name, cell in rows:
+        lines.append(f"| [{name}](https://github.com/{name}) | {render_cell(cell)} |")
     return "\n".join(lines)
+
+
+def footer(urls):
+    if len(urls) == 1:
+        return f"Rerun. Previous attempt at: {urls[0]}"
+    links = ", ".join(urls)
+    return f"Rerun. Previous attempts at: {links}"
 
 
 def main():
@@ -126,8 +114,11 @@ def main():
     SUMMARY = os.environ["GITHUB_STEP_SUMMARY"]
     if ATTEMPT <= 1:
         return
-    blocks = []
+    tables = []
+    urls = []
     for n in range(1, ATTEMPT):
+        run_url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{n}"
+        urls.append(run_url)
         try:
             payload = json.loads(gh("--paginate", f"repos/{REPO}/actions/runs/{RUN_ID}/attempts/{n}/jobs"))
         except subprocess.CalledProcessError as err:
@@ -138,24 +129,28 @@ def main():
         if not job:
             print(f"::warning::No attempt {n} job matched {MATCH!r}")
             continue
-        run_url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{n}"
         try:
             log = download_logs(job["id"])
         except Exception as err:
             print(f"::warning::Could not download attempt {n} logs ({err})")
-            blocks.append(
-                f"## Attempt {n}\n\n[Attempt {n} run]({run_url}) · [Attempt {n} job logs]({job.get('html_url')})\n"
-            )
             continue
         rows, extra, title, account = parse_log(log)
-        blocks.append(render(n, job, rows, extra, title, account))
-    if not blocks:
-        return
-    with open(SUMMARY, "a", encoding="utf-8") as fh:
-        fh.write("# Previous attempts\n\n")
-        fh.write("\n".join(blocks))
-        if not blocks[-1].endswith("\n"):
-            fh.write("\n")
+        if rows:
+            tables.append(render_table(rows))
+        elif extra:
+            tables.append("\n".join(extra))
+    current = ""
+    if os.path.exists(SUMMARY):
+        with open(SUMMARY, encoding="utf-8") as fh:
+            current = fh.read().rstrip()
+    parts = []
+    if tables:
+        parts.append("\n\n".join(tables))
+    if current:
+        parts.append(current)
+    parts.append(footer(urls))
+    with open(SUMMARY, "w", encoding="utf-8") as fh:
+        fh.write("\n\n".join(parts) + "\n")
 
 
 if __name__ == "__main__":
