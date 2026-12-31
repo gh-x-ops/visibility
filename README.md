@@ -60,6 +60,7 @@ This repo is public, so any repo can call it. The app-store rules decide which c
 - There is no dry run. Review the files before running `make-private.yml`. Set `account` to run on one account only.
 - Each run lists its repos one per line with coloured badges, for example `public → private`. A repo that was private and stays private is only counted, never named. Verify is the exception: it names every indexed repo and marks it `fork`, `private`, or `public`.
 - Each account gets its own summary table, shown when its job finishes. On a rerun, the table also includes what that job did before, one row per repo, with a link to the previous run below.
+- To include an older run that can't be rerun, start a new run and put its link in `previous_run` (**Make repos private** and **Make repos public**).
 - A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed.
 - Skipped: archived repos, forks when hiding (GitHub does not allow a public fork to be made private), the caller repo, this repo, and `din-vin/app-store`, which the workflows depend on. Verify allows those same public leftovers.
 - An account where the app can't change visibility (Administration write) is skipped, with a message.

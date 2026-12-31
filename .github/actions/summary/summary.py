@@ -11,6 +11,8 @@ REPO = os.environ["GITHUB_REPOSITORY"]
 RUN_ID = os.environ["GITHUB_RUN_ID"]
 ATTEMPT = int(os.environ["GITHUB_RUN_ATTEMPT"])
 JOB = os.environ["JOB"]
+# An earlier run to merge in: its ID or its link. Usually empty.
+PREVIOUS = os.environ.get("PREVIOUS_RUN", "").strip()
 # Written by the step before. Missing if the job stopped early.
 REPORT = os.path.join(os.environ["RUNNER_TEMP"], "visibility-report.json")
 
@@ -82,10 +84,27 @@ def badge(text):
     return f"![{text}](https://img.shields.io/badge/{label}-{COLORS.get(text, '6e7781')})"
 
 
+def previous_run():
+    """The ID of the earlier run to merge in, or None."""
+    if not PREVIOUS:
+        return None
+    match = re.fullmatch(r"(\d+)|https://github\.com/[^/]+/[^/]+/actions/runs/(\d+)(?:[/?#].*)?", PREVIOUS)
+    if not match:
+        raise SystemExit("::error::previous_run must be a run ID or the link of a run in this repo.")
+    return match[1] or match[2]
+
+
 def main():
-    table, notes = {}, []
-    for attempt in range(1, ATTEMPT):
-        jobs = json.loads(gh(f"repos/{REPO}/actions/runs/{RUN_ID}/attempts/{attempt}/jobs?per_page=100"))["jobs"]
+    table, notes, link = {}, [], None
+    earlier = [(RUN_ID, n) for n in range(1, ATTEMPT)]
+    previous = previous_run()
+    if previous:
+        last = json.loads(gh(f"repos/{REPO}/actions/runs/{previous}"))["run_attempt"]
+        earlier = [(previous, n) for n in range(1, last + 1)] + earlier
+    for run, attempt in earlier:
+        jobs = json.loads(gh(f"repos/{REPO}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"))["jobs"]
+        if jobs:  # An attempt that GitHub refused to start has none.
+            link = f"https://github.com/{REPO}/actions/runs/{run}/attempts/{attempt}"
         job = next((j for j in jobs if j["name"] == JOB or j["name"].endswith(f" / {JOB}")), None)
         log = read_log(job["id"]) if job else None
         if log:
@@ -96,8 +115,8 @@ def main():
         with open(REPORT, encoding="utf-8") as fh:
             report = json.load(fh)
         merge(table, rows_of(report))
-        # On a rerun, the repos hidden earlier are already in the table.
-        notes += [n for n in report["extra"] if ATTEMPT == 1 or not n.endswith("were already private.")]
+        # The repos hidden earlier are already in the table.
+        notes += [n for n in report["extra"] if not earlier or not n.endswith("were already private.")]
     else:
         notes.append("This job stopped before it could report its repos. See its log.")
 
@@ -107,9 +126,8 @@ def main():
         lines.append(f"| [{name}](https://github.com/{name}) | {cell} |")
     for note in notes:
         lines += ["", note]
-    if ATTEMPT > 1:
-        url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{ATTEMPT - 1}"
-        lines += ["", f"Rerun, includes the [previous run]({url})."]
+    if link:
+        lines += ["", f"Includes the [previous run]({link})."]
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print(f"{len(table)} repos in the table")

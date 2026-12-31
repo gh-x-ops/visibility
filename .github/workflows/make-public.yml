@@ -7,6 +7,10 @@ on:
         description: Only this account. Empty means every account app-store allows.
         type: string
         default: ''
+      previous_run:
+        description: ID or link of an earlier run whose results to include in the summary.
+        type: string
+        default: ''
 
 # One run at a time per calling repo.
 concurrency:
@@ -183,3 +187,4 @@ jobs:
         uses: gh-x-ops/visibility/.github/actions/summary@main
         with:
           job: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
+          previous-run: ${{ inputs.previous_run }}
