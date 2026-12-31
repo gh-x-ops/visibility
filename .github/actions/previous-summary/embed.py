@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""On a rerun, put earlier tables above the current summary and link the previous attempt."""
+"""On a rerun, put the previous table above the current summary and link the previous attempt."""
 
 import json
 import os
@@ -98,59 +98,34 @@ def render_table(rows):
     return "\n".join(lines)
 
 
-def footer(urls):
-    if len(urls) == 1:
-        return f"Rerun. Previous attempt at: {urls[0]}"
-    links = ", ".join(urls)
-    return f"Rerun. Previous attempts at: {links}"
+def attempt_table(n):
+    """The repo table this job wrote in attempt n, or None if it has none."""
+    try:
+        jobs = json.loads(gh(f"repos/{REPO}/actions/runs/{RUN_ID}/attempts/{n}/jobs?per_page=100")).get("jobs") or []
+        job = next((j for j in jobs if j["name"] == MATCH or j["name"].endswith(f" / {MATCH}")), None)
+        rows = parse_log(download_logs(job["id"]))[0] if job else None
+    except Exception as err:
+        print(f"::warning::Could not read attempt {n} ({err})")
+        return None
+    return render_table(rows) if rows else None
 
 
 def main():
-    global REPO, RUN_ID, ATTEMPT, MATCH, SUMMARY
-    REPO = os.environ["GITHUB_REPOSITORY"]
-    RUN_ID = os.environ["GITHUB_RUN_ID"]
-    ATTEMPT = int(os.environ["GITHUB_RUN_ATTEMPT"])
-    MATCH = os.environ["JOB_MATCH"]
-    SUMMARY = os.environ["GITHUB_STEP_SUMMARY"]
     if ATTEMPT <= 1:
         return
-    tables = []
-    urls = []
-    for n in range(1, ATTEMPT):
-        run_url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{n}"
-        urls.append(run_url)
-        try:
-            payload = json.loads(gh("--paginate", f"repos/{REPO}/actions/runs/{RUN_ID}/attempts/{n}/jobs"))
-        except subprocess.CalledProcessError as err:
-            print(f"::warning::Could not list attempt {n} jobs ({err})")
-            continue
-        jobs = payload.get("jobs") or []
-        job = next((j for j in jobs if MATCH in (j.get("name") or "")), None)
-        if not job:
-            print(f"::warning::No attempt {n} job matched {MATCH!r}")
-            continue
-        try:
-            log = download_logs(job["id"])
-        except Exception as err:
-            print(f"::warning::Could not download attempt {n} logs ({err})")
-            continue
-        rows, extra, title, account = parse_log(log)
-        if rows:
-            tables.append(render_table(rows))
-        elif extra:
-            tables.append("\n".join(extra))
-    current = ""
-    if os.path.exists(SUMMARY):
-        with open(SUMMARY, encoding="utf-8") as fh:
-            current = fh.read().rstrip()
-    parts = []
-    if tables:
-        parts.append("\n\n".join(tables))
-    if current:
-        parts.append(current)
-    parts.append(footer(urls))
+    # Only the latest earlier attempt that has a table, however many reruns there were.
+    shown, table = ATTEMPT - 1, None
+    for n in range(ATTEMPT - 1, 0, -1):
+        table = attempt_table(n)
+        if table:
+            shown = n
+            break
+    with open(SUMMARY, encoding="utf-8") as fh:
+        current = fh.read().strip()
+    url = f"https://github.com/{REPO}/actions/runs/{RUN_ID}/attempts/{shown}"
+    footer = f"Rerun. Previous attempt at: [attempt {shown}]({url})"
     with open(SUMMARY, "w", encoding="utf-8") as fh:
-        fh.write("\n\n".join(parts) + "\n")
+        fh.write("\n\n".join(part for part in (table, current, footer) if part) + "\n")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 name: Previous summary
-description: On a rerun, put earlier tables above the current summary and link the previous attempt.
+description: On a rerun, put the previous table above the current summary and link the previous attempt.
 inputs:
   job-match:
     description: Substring that identifies this job in earlier attempts.

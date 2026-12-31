@@ -59,7 +59,7 @@ This repo is public, so any repo can call it. The app-store rules decide which c
 - Each file maps a repo's name to its `id`, `node_id`, `name`, `full_name` and `private`. A renamed repo is still found by its `id`, and a renamed account keeps its file.
 - There is no dry run. Review the files before running `make-private.yml`. Set `account` to run on one account only.
 - Each run lists its repos one per line with coloured badges, for example `public → private`. A repo that was private and stays private is only counted, never named. Verify is the exception: it names every indexed repo and marks it `fork`, `private`, or `public`.
-- On a rerun, the summary shows the earlier table, then the current table, and a footer line: `Rerun. Previous attempt at:` with the earlier run link.
+- On a rerun, the summary shows the previous table, the current table, and a footer line with a link to the previous attempt. However many reruns there were, only one earlier table is shown.
 - A hidden repo gets the topic `visibility-managed`. Only repos with that topic are made public again, so a repo that was private before is never exposed.
 - Skipped: archived repos, forks when hiding (GitHub does not allow a public fork to be made private), the caller repo, this repo, and `din-vin/app-store`, which the workflows depend on. Verify allows those same public leftovers.
 - An account where the app can't change visibility (Administration write) is skipped, with a message.

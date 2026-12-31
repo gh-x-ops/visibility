@@ -17,7 +17,6 @@ jobs:
   installations:
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       id-token: write
     timeout-minutes: 5
     outputs:
@@ -42,11 +41,6 @@ jobs:
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
           [ "$picked" != '[]' ] || echo '::warning::No matching installation'
-      - name: Previous attempts
-        if: ${{ !cancelled() && github.run_attempt > 1 }}
-        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
-        with:
-          job-match: installations
 
   run:
     needs: installations
