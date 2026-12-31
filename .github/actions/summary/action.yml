@@ -1,0 +1,9 @@
+name: Summary
+description: Write one table for all accounts, including what earlier attempts of this run did.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 "$GITHUB_ACTION_PATH/summary.py"

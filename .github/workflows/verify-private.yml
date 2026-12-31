@@ -37,7 +37,7 @@ jobs:
         run: |
           picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
           names='map("\(.account.login) (app \(.app_id), installation \(.installation_id))") | join(", ")'
-          echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")"
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
           [ "$picked" != '[]' ] || echo '::warning::No matching installation'
@@ -48,7 +48,6 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
       id-token: write
     timeout-minutes: 30
@@ -81,7 +80,6 @@ jobs:
 
             // Same table as the other workflows: fork, private, public.
             const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31] }
-            const badge = (t) => `![${t}](https://img.shields.io/badge/${t.replaceAll(' ', '_')}-${COLORS[t]?.[0] ?? '6e7781'})`
             const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
             const lines = []
             const show = (r, states, ...notes) => lines.push({ name: r.full_name, states, notes })
@@ -90,9 +88,7 @@ jobs:
               const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
-              const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
               core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
-              return core.summary.addRaw([...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -165,8 +161,14 @@ jobs:
             if (failed) extra.push(`${failed} indexed repos failed verification.`)
             await report('Verify private', extra)
 
-      - name: Previous attempts
-        if: ${{ !cancelled() && github.run_attempt > 1 }}
-        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
-        with:
-          job-match: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
+  # One table for all accounts. A rerun merges in what its earlier attempts did.
+  summary:
+    name: Summary
+    needs: run
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    timeout-minutes: 10
+    steps:
+      - uses: gh-x-ops/visibility/.github/actions/summary@main
