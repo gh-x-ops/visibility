@@ -1,0 +1,14 @@
+name: Previous summary
+description: On a rerun, embed earlier attempt results and link to their logs.
+inputs:
+  job-match:
+    description: Substring that identifies this job in earlier attempts.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        JOB_MATCH: ${{ inputs.job-match }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 "$GITHUB_ACTION_PATH/embed.py"

@@ -17,6 +17,7 @@ jobs:
   installations:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       id-token: write
     timeout-minutes: 5
     outputs:
@@ -41,6 +42,11 @@ jobs:
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
           [ "$picked" != '[]' ] || echo '::warning::No matching installation'
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: installations
 
   run:
     needs: installations
@@ -48,6 +54,7 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       id-token: write
     timeout-minutes: 30
@@ -98,7 +105,8 @@ jobs:
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
               const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
-              return core.summary.addRaw([`## ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
+              return core.summary.addRaw([`## Attempt ${process.env.GITHUB_RUN_ATTEMPT}: ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -142,9 +150,16 @@ jobs:
                 await octokit.rest.repos.replaceAllTopics({ ...id(r), names: topics })
                 show(r, ['private', 'public'])
               } catch (err) {
-                if (done) show(r, ['private', 'public'], 'topic not removed')
+                const now = await octokit.rest.repos.get(id(r)).catch(() => null)
+                if (!done && now?.data.visibility === 'public') {
+                  done = true
+                  delete index[entry(index, r)]
+                  index[r.name] = meta({ ...r, private: false })
+                }
+                const topicLeft = (now?.data.topics ?? []).includes(TOPIC)
+                if (done) show(r, ['private', 'public'], ...(topicLeft ? ['topic not removed'] : []))
                 else failed++ // still private, so counted, not named
-                core.setFailed(`A repo could not be fully restored (${status(err)})`)
+                if (!done || topicLeft) core.setFailed(`A repo could not be fully restored (${status(err)})`)
               }
             }
             if (work.length > failed) save(index)
@@ -166,3 +181,9 @@ jobs:
             sleep $((RANDOM % 5 + 1))
           done
           echo '::error::Could not push the index'; exit 1
+
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: ${{ matrix.account.login }} (app ${{ matrix.app_id }})

@@ -17,6 +17,7 @@ jobs:
   installations:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       id-token: write
     timeout-minutes: 5
     outputs:
@@ -41,6 +42,11 @@ jobs:
           echo "installations=$picked" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
           [ "$picked" != '[]' ] || echo '::warning::No matching installation'
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: installations
 
   run:
     needs: installations
@@ -48,6 +54,7 @@ jobs:
     name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       id-token: write
     timeout-minutes: 30
@@ -98,7 +105,8 @@ jobs:
               for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
               for (const e of extra) core.info(e)
               const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
-              return core.summary.addRaw([`## ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
+              return core.summary.addRaw([`## Attempt ${process.env.GITHUB_RUN_ATTEMPT}: ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
             }
 
             const permissions = JSON.parse(process.env.PERMISSIONS)
@@ -153,8 +161,14 @@ jobs:
                 delete index[key]
                 show(r, ['public', 'private'])
               } catch (err) {
-                // Remove the tag only if the repo is still public. Another app's job may have hidden it meanwhile.
+                // A 500 can still leave the repo private, and a retry must not fail a repo that is already private.
                 const now = await octokit.rest.repos.get(id(r)).catch(() => null)
+                if (now?.data.visibility && now.data.visibility !== 'public') {
+                  delete index[key]
+                  show(r, ['public', 'private'])
+                  continue
+                }
+                // Remove the tag only if the repo is still public. Another app's job may have hidden it meanwhile.
                 if (now?.data.visibility === 'public') await octokit.rest.repos.replaceAllTopics({ ...id(r), names }).catch(() => {})
                 show(r, ['public'], 'failed')
                 core.setFailed(`A repo could not be made private (${status(err)})`)
@@ -188,3 +202,9 @@ jobs:
             sleep $((RANDOM % 5 + 1))
           done
           echo '::error::Could not push the index'; exit 1
+
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: ${{ matrix.account.login }} (app ${{ matrix.app_id }})

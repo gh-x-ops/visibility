@@ -1,0 +1,175 @@
+name: Verify repos private
+
+on:
+  workflow_call:
+    inputs:
+      account:
+        description: Only this account. Empty means every account app-store allows.
+        type: string
+        default: ''
+
+# One run at a time per calling repo.
+concurrency:
+  group: repo-visibility
+  cancel-in-progress: false
+
+jobs:
+  installations:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      id-token: write
+    timeout-minutes: 5
+    outputs:
+      installations: ${{ steps.pick.outputs.installations }}
+      count: ${{ steps.pick.outputs.count }}
+    steps:
+      - id: list
+        uses: din-vin/app-store/actions/installations@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
+        with:
+          # No app-id: app-store returns every installation its rules allow this workflow to use.
+          # The default host redirects here, which this action does not follow. The audience is unchanged.
+          token-endpoint: https://github-app-store.vercel.app/api/token
+          audience: https://github-app-manager.vercel.app
+      - id: pick
+        env:
+          ALL: ${{ steps.list.outputs.installations }}
+          ACCOUNT: ${{ inputs.account }}
+        run: |
+          picked=$(jq -c --arg a "$ACCOUNT" 'map(select($a == "" or (.account.login | ascii_downcase) == ($a | ascii_downcase)))' <<<"$ALL")
+          names='map("\(.account.login) (app \(.app_id), installation \(.installation_id))") | join(", ")'
+          echo "Accounts: $(jq -r "$names" <<<"$ALL"). Running on: $(jq -r "$names" <<<"$picked")" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "installations=$picked" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$picked")" >> "$GITHUB_OUTPUT"
+          [ "$picked" != '[]' ] || echo '::warning::No matching installation'
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: installations
+
+  run:
+    needs: installations
+    if: needs.installations.outputs.count != '0'
+    name: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.installations.outputs.installations) }}
+    env:
+      ACCOUNT: ${{ matrix.account.login }}
+      INSTALLATION_ID: ${{ matrix.installation_id }}
+      PERMISSIONS: ${{ toJSON(matrix.permissions) }}
+    steps:
+      # Checks out the calling repo, which holds the index.
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      - name: Verify repos private
+        uses: din-vin/app-store/actions/nodejs@4c1a10c34de070ae41193f064acbcc57b3840b4e # v0.1.0
+        with:
+          app-id: ${{ matrix.app_id }}
+          installation-id: ${{ matrix.installation_id }}
+          run: |
+            const fs = require('fs')
+            const account = process.env.ACCOUNT
+            const INDEX = `index/${process.env.INSTALLATION_ID}.json`
+            const load = () => (fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : {})
+            const status = (err) => `HTTP ${err.status ?? 'unknown'}`
+
+            // Same table as the other workflows: fork, private, public.
+            const COLORS = { public: ['2ea44f', 32], private: ['d73a49', 31], failed: ['b60205', 31] }
+            const badge = (t) => `![${t}](https://img.shields.io/badge/${t.replaceAll(' ', '_')}-${COLORS[t]?.[0] ?? '6e7781'})`
+            const ansi = (t) => `\x1b[${COLORS[t]?.[1] ?? 33}m${t}\x1b[0m`
+            const lines = []
+            const show = (r, states, ...notes) => lines.push({ name: r.full_name, states, notes })
+            const report = (title, extra = []) => {
+              lines.sort((a, b) => a.name.localeCompare(b.name))
+              const cells = (l, f) => [l.states.map(f).join(' → '), ...l.notes.map(f)].join(' ')
+              for (const l of lines) core.info(`${l.name}: ${cells(l, ansi)}`)
+              for (const e of extra) core.info(e)
+              const table = ['| Repo | Visibility |', '| --- | --- |', ...lines.map((l) => `| [${l.name}](https://github.com/${l.name}) | ${cells(l, badge)} |`)]
+              core.info('VISIBILITY_REPORT ' + JSON.stringify({ title, account, lines, extra }))
+              return core.summary.addRaw([`## Attempt ${process.env.GITHUB_RUN_ATTEMPT}: ${title}: ${account}`, '', ...(lines.length ? table : ['No repos to show.']), '', ...extra.flatMap((e) => [e, ''])].join('\n')).write()
+            }
+
+            const permissions = JSON.parse(process.env.PERMISSIONS)
+            const canRead = ['read', 'write'].includes(permissions.metadata)
+            if (!canRead) {
+              core.warning(`${account}: skipped, the app needs Metadata read there to verify visibility.`)
+              return report('Verify private', ['Skipped: the app needs Metadata read on this account to verify visibility.'])
+            }
+
+            const index = load()
+            const keys = Object.keys(index)
+            if (!keys.length) {
+              await report('Verify private', ['No repos to show.'])
+              return
+            }
+
+            let repos
+            try {
+              repos = await octokit.paginate(octokit.rest.apps.listReposAccessibleToInstallation, { per_page: 100 })
+            } catch (err) {
+              return core.setFailed(`Listing repos failed (${status(err)})`)
+            }
+            core.info(`The token can reach ${repos.length} repos`)
+
+            const self = `${context.repo.owner}/${context.repo.repo}`.toLowerCase()
+            const isSelf = (r) => [self, 'gh-x-ops/visibility'].includes(r.full_name.toLowerCase())
+            const isAppStore = (r) => r.full_name.toLowerCase() === 'din-vin/app-store'
+            const byId = new Map(repos.map((r) => [r.id, r]))
+            const byName = new Map(repos.map((r) => [r.name, r]))
+
+            let forks = 0
+            let priv = 0
+            let pub = 0
+            let failed = 0
+            for (const key of keys.sort((a, b) => a.localeCompare(b))) {
+              const listed = index[key]
+              let r = (listed.id && byId.get(listed.id)) || byName.get(listed.name || key)
+              if (!r && listed.full_name) {
+                const [owner, repo] = listed.full_name.split('/')
+                r = await octokit.rest.repos.get({ owner, repo }).then((res) => res.data).catch(() => null)
+              }
+              if (!r) {
+                failed++
+                show({ full_name: listed.full_name || `${account}/${listed.name || key}` }, ['public'], 'failed')
+                core.setFailed('An indexed repo could not be reached')
+                continue
+              }
+              const visibility = r.visibility === 'public' ? 'public' : 'private'
+              const notes = []
+              if (r.fork) notes.push('fork')
+              if (r.archived) notes.push('archived')
+              if (isSelf(r)) notes.push('runs these workflows')
+              if (isAppStore(r)) notes.push('needed by these workflows')
+              show(r, [visibility], ...notes)
+              if (r.fork) forks++
+              else if (visibility === 'private') priv++
+              else pub++
+              // GitHub does not allow a public fork to be made private. Archived repos and the workflow repos are skipped the same way as make-private.
+              const allowedPublic = r.fork || r.archived || isSelf(r) || isAppStore(r)
+              if (visibility === 'public' && !allowedPublic) {
+                failed++
+                core.setFailed(`An indexed repo is still public`)
+              }
+            }
+
+            const extra = []
+            extra.push(`${priv} indexed repos are private.`)
+            if (forks) extra.push(`${forks} indexed repos are forks.`)
+            if (pub) extra.push(`${pub} indexed repos are still public.`)
+            if (failed) extra.push(`${failed} indexed repos failed verification.`)
+            await report('Verify private', extra)
+
+      - name: Previous attempts
+        if: ${{ !cancelled() && github.run_attempt > 1 }}
+        uses: gh-x-ops/visibility/.github/actions/previous-summary@main
+        with:
+          job-match: ${{ matrix.account.login }} (app ${{ matrix.app_id }})
