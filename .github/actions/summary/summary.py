@@ -20,17 +20,23 @@ COLORS = {"public": "2ea44f", "private": "d73a49", "failed": "b60205"}
 STATES = ("public", "private")
 
 
-def gh(path):
-    return subprocess.run(["gh", "api", path], capture_output=True, text=True, check=True).stdout
+def gh(*args):
+    return subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=True).stdout
 
 
 def read_log(job_id):
     """A job's log can take a moment to appear after the job ends."""
+    path = f"repos/{REPO}/actions/jobs/{job_id}/logs"
+    error = ""
     for wait in (2, 4, 8, 0):
-        try:
-            return gh(f"repos/{REPO}/actions/jobs/{job_id}/logs")
-        except subprocess.CalledProcessError:
-            time.sleep(wait)
+        # Newer gh refuses output with colour codes unless told otherwise; older gh doesn't know the flag.
+        for flags in (["--allow-escape-sequences"], []):
+            try:
+                return gh(*flags, path)
+            except subprocess.CalledProcessError as err:
+                error = err.stderr.strip()
+        time.sleep(wait)
+    print(f"::error::Could not read the log of job {job_id}: {error}")
     return None
 
 
@@ -85,6 +91,8 @@ def main():
             if report:
                 merge(table, report[0])
                 notes[account] = report[1]
+            elif not log:
+                notes[account] = ["The log of this job could not be read, so its repos are missing here."]
             elif job["conclusion"] != "success":
                 notes[account] = ["This job stopped before it could report its repos. See its log."]
 
@@ -106,6 +114,8 @@ def main():
         lines += ["", f"Rerun, includes the [previous run]({url})."]
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
+    print(f"{len(table)} repos in the table")
+    print(re.sub(r"!\[([^]]*)\]\([^)]*\)|\[([^]]*)\]\([^)]*\)", lambda m: m[1] or m[2], "\n".join(lines)))
 
 
 if __name__ == "__main__":
